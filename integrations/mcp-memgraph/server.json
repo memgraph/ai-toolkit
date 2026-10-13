@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.memgraph/mcp-memgraph",
+  "title": "Memgraph",
+  "description": "Run Cypher against a Memgraph graph database, explore its schema and switch databases.",
+  "websiteUrl": "https://memgraph.com/docs/ai-ecosystem/mcp",
+  "repository": {
+    "url": "https://github.com/memgraph/ai-toolkit",
+    "source": "github",
+    "subfolder": "integrations/mcp-memgraph"
+  },
+  "version": "0.4.3",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mcp-memgraph",
+      "version": "0.4.3",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MEMGRAPH_URL",
+          "description": "Bolt URL of the Memgraph instance",
+          "default": "bolt://localhost:7687"
+        },
+        {
+          "name": "MEMGRAPH_USER",
+          "description": "Memgraph username"
+        },
+        {
+          "name": "MEMGRAPH_PASSWORD",
+          "description": "Memgraph password",
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

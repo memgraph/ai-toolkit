@@ -1,5 +1,7 @@
 # 🚀 Memgraph MCP Server
 
+<!-- mcp-name: com.memgraph/mcp-memgraph -->
+
 Memgraph MCP Server is a lightweight server implementation of the Model Context Protocol (MCP) designed to connect Memgraph with LLMs and different clients.
 
 ## 🔧 Tools

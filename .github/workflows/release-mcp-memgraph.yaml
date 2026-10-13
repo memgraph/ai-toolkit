@@ -39,6 +39,21 @@ jobs:
           VERSION=$(python -c "import tomllib; print(tomllib.load(open('integrations/mcp-memgraph/pyproject.toml','rb'))['project']['version'])")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # The registry checks the PyPI README for the mcp-name line, so this runs
+      # only after a PyPI publish. Login proves control of memgraph.com through
+      # https://memgraph.com/.well-known/mcp-registry-auth.
+      - name: Publish to the MCP registry
+        if: ${{ inputs.publish_pypi }}
+        working-directory: integrations/mcp-memgraph
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: |
+          curl -sL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          jq --arg v "$VERSION" '.version = $v | .packages[0].version = $v' server.json > server.tmp && mv server.tmp server.json
+          ./mcp-publisher login http --domain memgraph.com
+          ./mcp-publisher publish
+
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
