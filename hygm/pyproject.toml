@@ -52,5 +52,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/hygm"]
 
+# The Rust crate is a separate implementation of the contract, not part of the Python package.
+[tool.hatch.build.targets.sdist]
+exclude = ["rust"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

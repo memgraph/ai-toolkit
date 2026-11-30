@@ -257,6 +257,31 @@ jobs:
           MEMGRAPH_URL: bolt://localhost:7687
         run: uv run --package hygm --extra test pytest .
 
+  # The Rust reader runs the same conformance fixtures as the Python one, so a
+  # contract change that only one side follows fails here, in the same PR.
+  test-hygm-rust:
+    needs: changes
+    if: ${{ needs.changes.outputs.hygm == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hygm/rust
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
   test-mcp-memgraph:
     needs: changes
     if: ${{ needs.changes.outputs.mcp-memgraph == 'true' }}
