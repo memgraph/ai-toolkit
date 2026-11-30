@@ -1,13 +1,13 @@
-# SQL Database to Graph Migration Agent
+# structured2graph
 
-Intelligent database migration agent that transforms SQL databases (MySQL, PostgreSQL) into graph databases, powered by LLM analysis and LangGraph workflows.
+A command-line tool that turns a SQL database (MySQL or PostgreSQL) into a graph model in Memgraph, and optionally copies the data. The default rules strategy needs no LLM; with the LLM strategy, an OpenAI, Anthropic or Gemini model designs the graph model instead.
 
 ## Overview
 
-This package provides a sophisticated migration agent that:
+structured2graph:
 
 - **Analyzes SQL database schemas** - Automatically discovers tables, relationships, and constraints
-- **Generates optimal graph models** - Uses AI to create node and relationship structures
+- **Designs a graph model** - With rules, or with an LLM, as nodes and relationships
 - **Creates indexes and constraints** - Ensures performance and data integrity
 - **Handles complex relationships** - Converts foreign keys to graph relationships
 - **Incremental refinement** - Review each table, adjust the model
@@ -15,25 +15,33 @@ This package provides a sophisticated migration agent that:
   are processed
 - **Comprehensive validation** - Verifies migration results and data integrity
 
+## Requirements
+
+- **Python 3.10 or later.**
+- **Memgraph MAGE**, started with `--schema-info-enabled=true`, since structured2graph reads `SHOW SCHEMA INFO`.
+- **A Memgraph Enterprise license to copy data.** The copy runs inside Memgraph through the `cross_database` module (`migrate` before Memgraph 3.11), which needs an Enterprise license since Memgraph 3.13. [Mapping mode](#mapping-mode) copies nothing and needs no license.
+- **Memgraph must reach the SQL database itself**, because the copy runs inside Memgraph. structured2graph rewrites a source host of `localhost` or `127.0.0.1` to `host.docker.internal`, which assumes Memgraph runs in Docker Desktop; on Linux, or for a remote Memgraph, use a host name Memgraph can reach.
+- **An LLM API key** only for the LLM strategy, incremental mode and plain-language mapping edits.
+
 ## Installation
 
 ```bash
-# Install the package
-uv pip install .
+pip install structured2graph
+```
 
-# Or install in development mode
+To work on the code, install it from this directory instead:
+
+```bash
 uv pip install -e .
 ```
 
 ## Quick Start
 
-Run the migration agent:
-
 ```bash
-uv run structured2graph
+structured2graph
 ```
 
-The agent will guide you through:
+(From a source checkout, run `uv run structured2graph`.) It guides you through:
 
 1. Environment setup and database connections
 2. Graph modeling strategy selection
@@ -60,7 +68,7 @@ uv run structured2graph --mode incremental --strategy llm --meta-graph reset --l
 | `--log-level LEVEL`                    | `SQL2MG_LOG_LEVEL`   | Sets logging verbosity (`DEBUG`, `INFO`, etc.).               |
 | `--mapping PATH`                       | —                    | Generate/edit a mapping JSON file instead of running migration.|
 | `--connector NAME`                     | —                    | MemGQL connector name stamped on every mapping element.       |
-| `--editor CMD`                         | `EDITOR`             | Editor for opening mapping files (e.g. `vim`, `code --wait`). |
+| `--editor CMD`                         | `EDITOR`, `VISUAL`   | Editor for opening mapping files (e.g. `vim`, `code --wait`); `vi` if none is set. |
 
 ## Mapping Mode
 
@@ -100,9 +108,9 @@ uv run structured2graph --mapping output/mapping.json
 uv run structured2graph --mapping output/mapping.json
 ```
 
-When the mapping file does not exist, the agent connects to the source database, analyzes the schema, builds a graph model, writes the mapping JSON, and enters the interactive editor. When the file already exists, it is loaded directly into the editor.
+When the mapping file does not exist, structured2graph connects to the source database, analyzes the schema, builds a graph model, writes the mapping JSON, and enters the interactive editor. When the file already exists, it is loaded directly into the editor.
 
-Every time it writes the mapping JSON, the agent also writes the same graph model as [hygm](../../hygm/README.md) files beside it: for `output/mapping.json`, the model `output/mapping.model.yaml`, a mapping of it onto the source tables `output/mapping.mapping.yaml`, and `output/mapping.hygm-gaps.yaml`, which lists whatever in sql2graph's model the hygm files don't carry. Statistics (counts, filling factors, examples) stay in sql2graph.
+Every time it writes the mapping JSON, structured2graph also writes the same graph model as [hygm](../../hygm/README.md) files beside it: for `output/mapping.json`, the model `output/mapping.model.yaml`, a mapping of it onto the source tables `output/mapping.mapping.yaml`, and `output/mapping.hygm-gaps.yaml`, which lists whatever in structured2graph's model the hygm files don't carry. Statistics (counts, filling factors, examples) stay in structured2graph.
 
 ### Interactive Mapping Editor
 
@@ -110,7 +118,7 @@ Inside the editor you can use slash commands or natural language:
 
 ```
 Commands:
-  /edit    - open the mapping JSON in $EDITOR (vi by default)
+  /edit    - open the mapping JSON in $EDITOR or $VISUAL (vi by default)
   /save    - save changes and exit
   /cancel  - discard changes and exit
 
@@ -135,7 +143,7 @@ docker exec -it structured2graph-dev uv run structured2graph --mapping /output/m
 ```
 
 > **Note:** If your `.env` file quotes values (e.g. `ANTHROPIC_API_KEY="sk-..."`),
-> the agent strips the surrounding quotes automatically so `docker run --env-file`
+> structured2graph strips the surrounding quotes automatically so `docker run --env-file`
 > works correctly.
 
 ## Configuration
@@ -185,17 +193,17 @@ SQL2MG_LOG_LEVEL=INFO
 
 When switching `SOURCE_DB_TYPE` remember to update the matching credential block and rerun `uv sync` so dependencies like `psycopg2-binary` are installed for PostgreSQL support.
 
-Make sure that Memgraph is started with the `--schema-info-enabled=true`, since agent uses the schema information from Memgraph `SHOW SCHEMA INFO`.
+Make sure that Memgraph is started with `--schema-info-enabled=true`, since structured2graph uses the schema information from Memgraph `SHOW SCHEMA INFO`.
 
 ## Multi-LLM Provider Support
 
-The agent supports multiple LLM providers for AI-powered graph modeling:
+structured2graph supports multiple LLM providers for the LLM strategy:
 
 ### Supported Providers
 
-- **OpenAI** (GPT models) - Default: `gpt-4o-mini`
+- **OpenAI** (GPT models) - Default: `gpt-4o`
 - **Anthropic** (Claude models) - Default: `claude-sonnet-5`
-- **Google** (Gemini models) - Default: `gemini-1.5-pro`
+- **Google** (Gemini models) - Default: `gemini-2.0-flash-exp`
 
 ### Usage Examples
 
@@ -215,20 +223,19 @@ uv run structured2graph --mode incremental --strategy llm --provider gemini --mo
 
 All providers support **structured outputs** for consistent graph model generation. The system automatically validates schemas using Pydantic models.
 
-📖 **[Full Multi-Provider Documentation](docs/MULTI_PROVIDER_SUPPORT.md)**
-
-# Arhitecture
+## Architecture
 
 ```
-core/hygm/
+structured2graph/core/hygm/
 ├── hygm.py # Main orchestrator class
 ├── models/ # Data models and structures
 │ ├── graph_models.py # Core graph representation
 │ ├── llm_models.py # LLM-specific models
 │ ├── operations.py # Interactive operations
 │ └── sources.py # Source tracking
-└── strategies/ # Modeling strategies
-├── base.py # Abstract interface
-├── deterministic.py # Rule-based modeling
-└── llm.py # AI-powered modeling
+├── strategies/ # Modeling strategies
+│ ├── base.py # Abstract interface
+│ ├── deterministic.py # Rule-based modeling
+│ └── llm.py # AI-powered modeling
+└── validation/ # Model and post-migration validation
 ```

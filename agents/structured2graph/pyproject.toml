@@ -1,7 +1,7 @@
 [project]
 name = "structured2graph"
 version = "0.4.0"
-description = "Database migration agent from structured data (e.g. SQL) to graph."
+description = "Turn a SQL database (MySQL, PostgreSQL) into a graph model in Memgraph, and optionally copy the data."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
