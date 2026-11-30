@@ -113,26 +113,25 @@ class DeterministicStrategy(BaseModelingStrategy):
             constraints = self._extract_constraints_from_table(table_info)
             for constraint_str in constraints:
                 if "UNIQUE" in constraint_str.upper():
-                    prop_name = constraint_str.replace("UNIQUE(", "")
-                    prop_name = prop_name.replace(")", "")
+                    prop_list = constraint_str.replace("UNIQUE(", "").replace(")", "")
+                    prop_names = [name.strip() for name in prop_list.split(",")]
                     constraint_source = ConstraintSource(
                         origin="source_database_constraint",
-                        constraint_name=f"{table_name}_{prop_name}_unique",
+                        constraint_name=f"{table_name}_{'_'.join(prop_names)}_unique",
                         migrated_from=f"database.schema.{table_name}",
                     )
                     graph_constraint = GraphConstraint(
                         type="unique",
                         labels=[table_name.title()],
-                        properties=[prop_name],
+                        properties=prop_names,
                         source=constraint_source,
                     )
                     node_constraints.append(graph_constraint)
 
         # Convert relationships
         relationships_data = database_structure.get("relationships", [])
-        for rel_data in relationships_data:
-            rel_name = self._generate_relationship_name(rel_data)
-
+        rel_names = self._generate_relationship_names(relationships_data)
+        for rel_data, rel_name in zip(relationships_data, rel_names, strict=True):
             # Find source and target node labels
             from_table = rel_data.get("from_table", "")
             to_table = rel_data.get("to_table", "")
@@ -171,10 +170,22 @@ class DeterministicStrategy(BaseModelingStrategy):
                 "from_pk": from_pk,
             }
             if join_table:
-                mapping["join_table"] = join_table
+                # The migration agent builds many-to-many queries from these
+                # fields, the same ones the LLM strategy provides.
+                mapping.update(
+                    {
+                        "join_table": join_table,
+                        "join_from_column": from_col,
+                        "join_to_column": to_col,
+                        "from_table": from_table,
+                        "to_table": to_table,
+                        "from_column": rel_data.get("from_column", from_pk),
+                        "to_column": rel_data.get("to_column", "id"),
+                    }
+                )
 
             rel_source = RelationshipSource(
-                type="table",
+                type="many_to_many" if join_table else "table",
                 name=source_table,
                 location=f"database.schema.{source_table}",
                 mapping=mapping,
@@ -248,17 +259,48 @@ class DeterministicStrategy(BaseModelingStrategy):
 
         # Use standardized schema format (always available from models.py)
         schema_list = table_info.get("schema", [])
+        primary_keys = [col.get("field") for col in schema_list if col.get("field") and col.get("key") == "PRI"]
+
+        # A composite primary key is unique only as a whole, so it becomes one
+        # composite constraint, never one constraint per column.
+        if primary_keys:
+            constraints.append(f"UNIQUE({', '.join(primary_keys)})")
+
         for col_info in schema_list:
             col_name = col_info.get("field")
-            if not col_name:
-                continue
-
-            # Add unique constraints for primary keys and unique columns
-            # This preserves the source database constraint information
-            if col_info.get("key") in ["PRI", "UNI"]:
+            if col_name and col_info.get("key") == "UNI":
                 constraints.append(f"UNIQUE({col_name})")
 
         return constraints
+
+    def _generate_relationship_names(self, relationships_data: list[dict[str, Any]]) -> list[str]:
+        """Name every relationship, keeping the names unique.
+
+        When a table has more than one foreign key to the same table (film has
+        language_id and original_language_id), the table names alone give both
+        the same edge type. Those get a name from their foreign key column
+        instead, for example FILM_TO_LANGUAGE and FILM_TO_ORIGINAL_LANGUAGE.
+        """
+        pair_counts: dict[tuple[str, str], int] = {}
+        for rel_data in relationships_data:
+            if not rel_data.get("join_table"):
+                pair = (rel_data.get("from_table", ""), rel_data.get("to_table", ""))
+                pair_counts[pair] = pair_counts.get(pair, 0) + 1
+
+        names: list[str] = []
+        used: set[str] = set()
+        for rel_data in relationships_data:
+            name = self._generate_relationship_name(rel_data)
+            pair = (rel_data.get("from_table", ""), rel_data.get("to_table", ""))
+            column = rel_data.get("from_column", "")
+            if not rel_data.get("join_table") and pair_counts.get(pair, 0) > 1 and column:
+                stem = column[:-3] if column.lower().endswith("_id") else column
+                name = f"{pair[0].upper()}_TO_{stem.upper()}"
+            if name in used and column:
+                name = f"{name}_{column.upper()}"
+            used.add(name)
+            names.append(name)
+        return names
 
     def _generate_relationship_name(self, rel_data: dict[str, Any]) -> str:
         """Generate a semantic relationship name from relationship data."""
