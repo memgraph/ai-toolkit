@@ -22,6 +22,12 @@ let resolved = hygm::resolved_to_json(&model)?;     // byte for byte `hygm resol
 Errors carry the contract's codes (`ErrorCode`), the same ones the Python
 reader reports for the same file.
 
+`validate_model` also repeats the checks reading makes (identifiers, counts,
+one property's facets), so a model edited through its public fields gets the
+same answer as one read from a file. Values are `serde_json` values with
+`arbitrary_precision` on: an integer of any size keeps its digits, as Python's
+int does, so take a `Number`'s text rather than `as_i64` when it may be large.
+
 ## Where it differs from the Python package
 
 - **YAML 1.2.** Python reads YAML 1.1, so plain scalars such as `yes`, `on`

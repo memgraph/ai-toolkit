@@ -32,7 +32,9 @@ fn parsed(r#type: PropertyType, value: &Value) -> Result<Parsed<'_>, String> {
     match (r#type, value) {
         (PropertyType::String, Value::String(s)) => Ok(Parsed::Text(s)),
         (PropertyType::String, _) => Err("not a string".to_string()),
-        (PropertyType::Integer, Value::Number(n)) if n.is_i64() || n.is_u64() => Ok(Parsed::Number(Num::of(n))),
+        (PropertyType::Integer, Value::Number(n)) if matches!(Num::of(n), Num::Int(_)) => {
+            Ok(Parsed::Number(Num::of(n)))
+        }
         (PropertyType::Integer, _) => Err("not an integer".to_string()),
         (PropertyType::Float | PropertyType::Decimal, Value::Number(n)) => Ok(Parsed::Number(Num::of(n))),
         (PropertyType::Float | PropertyType::Decimal, _) => Err("not a number".to_string()),
@@ -49,7 +51,7 @@ fn parsed(r#type: PropertyType, value: &Value) -> Result<Parsed<'_>, String> {
 /// Whether `a` < `b`; an error for values that can't be ordered, like naive and zoned times.
 fn below(a: &Parsed, b: &Parsed) -> Result<bool, String> {
     let order = match (a, b) {
-        (Parsed::Number(x), Parsed::Number(y)) => x.cmp(*y),
+        (Parsed::Number(x), Parsed::Number(y)) => x.cmp(y),
         (Parsed::Date(x), Parsed::Date(y)) => Some(x.cmp(y)),
         (Parsed::DateTime(x), Parsed::DateTime(y)) => {
             Some(x.cmp(*y).ok_or("can't compare offset-naive and offset-aware datetimes")?)

@@ -9,6 +9,9 @@ repository = "https://github.com/memgraph/ai-toolkit"
 publish = false
 
 [dependencies]
+caseless = "0.2"
 indexmap = "2"
-serde_json = { version = "1", features = ["preserve_order"] }
+num-bigint = "0.4"
+num-traits = "0.2"
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 yaml-rust2 = "0.10"

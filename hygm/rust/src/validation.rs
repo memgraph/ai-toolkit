@@ -1,14 +1,14 @@
 //! The model's hard gate (docs/contract.md, section 9): every problem it finds, each with its code.
 //!
-//! A port of hygm's `validate_model`. Identifier syntax, property types,
-//! `values` and one property's own facets are checked when the model is
-//! read; profile rules are their owners' to check (5.6).
+//! A port of hygm's `validate_model`. Identifier syntax, `values` and one
+//! property's own facets are checked when the model is read, and again here
+//! for a model edited since; profile rules are their owners' to check (5.6).
 
 use std::collections::{HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
 
-use crate::error::ErrorCode;
+use crate::error::{ErrorCode, ModelError};
 use crate::facets::{merge, narrowing_problem, value_problem};
 use crate::json::py_eq;
 use crate::types::{Individual, Model, NodeType, Property, RelationRestriction, RelationType};
@@ -25,6 +25,7 @@ pub struct Issue {
 /// Every problem `model` has; empty when it passes the gate.
 pub fn validate_model(model: &Model) -> Vec<Issue> {
     let mut issues = Issues::default();
+    check_construction(model, &mut issues);
     let declared: Vec<&str> = model.node_labels();
     let relation_labels: Vec<&str> = model.relation_types.iter().map(|r| r.label.as_str()).collect();
     for (kind, labels) in [("node label", &declared), ("relation type", &relation_labels)] {
@@ -70,6 +71,29 @@ pub fn validate_model(model: &Model) -> Vec<Issue> {
 
 #[derive(Default)]
 struct Issues(Vec<Issue>);
+
+/// What reading a model refuses, checked again: a model's fields are public, so an edit can break them.
+fn check_construction(model: &Model, issues: &mut Issues) {
+    let mut checks: Vec<Result<(), ModelError>> = Vec::new();
+    for node in &model.node_types {
+        checks.push(node.clone().checked().map(drop));
+        checks.extend(node.properties.iter().map(|p| p.clone().checked().map(drop)));
+        checks.extend(node.relation_restrictions.iter().map(|r| r.clone().checked().map(drop)));
+    }
+    for relation in &model.relation_types {
+        checks.push(relation.clone().checked().map(drop));
+        checks.extend(relation.properties.iter().map(|p| p.clone().checked().map(drop)));
+    }
+    checks.extend(model.individuals.iter().map(|i| i.clone().checked().map(drop)));
+    if let Some(conventions) = model.ontology.as_ref().and_then(|o| o.conventions.clone()) {
+        checks.push(conventions.checked().map(drop));
+    }
+    for error in checks.into_iter().filter_map(Result::err) {
+        for code in error.codes() {
+            issues.add(*code, error.message().to_string());
+        }
+    }
+}
 
 impl Issues {
     fn add(&mut self, code: ErrorCode, message: String) {
@@ -379,9 +403,9 @@ fn distinct(properties: Vec<Property>) -> Vec<Property> {
     by_name.into_values().collect()
 }
 
-/// Python's `str.casefold`, close enough for names: lower case, with `ß` folded to `ss`.
+/// Python's `str.casefold`: Unicode full case folding, so `ſ` matches `s` and `ß` matches `ss`.
 fn casefold(name: &str) -> String {
-    name.to_lowercase().replace('ß', "ss")
+    caseless::default_case_fold_str(name)
 }
 
 fn check_names_among(kind: &str, named: impl Iterator<Item = (String, Vec<String>)>, issues: &mut Issues) {

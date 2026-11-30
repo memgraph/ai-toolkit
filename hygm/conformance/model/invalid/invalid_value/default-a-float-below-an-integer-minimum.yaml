@@ -1,0 +1,5 @@
+version: 2
+node_types:
+  - label: Wine
+    description: a wine
+    properties: [{name: count, type: float, minimum: 9007199254740993, default: 9007199254740992.0}]

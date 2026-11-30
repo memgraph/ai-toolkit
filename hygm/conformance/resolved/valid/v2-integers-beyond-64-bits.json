@@ -1,0 +1,29 @@
+{
+  "format": "hygm-resolved",
+  "version": 1,
+  "model_version": 2,
+  "node_types": [
+    {
+      "label": "Ledger",
+      "description": "a ledger",
+      "properties": [
+        {
+          "name": "notes",
+          "type": "json",
+          "default": {
+            "id": 9223372036854775809
+          },
+          "declared_by": "Ledger"
+        },
+        {
+          "name": "balance",
+          "type": "integer",
+          "default": 9223372036854775809,
+          "minimum": 9223372036854775808,
+          "declared_by": "Ledger"
+        }
+      ]
+    }
+  ],
+  "relation_types": []
+}

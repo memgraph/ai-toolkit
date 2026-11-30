@@ -7,6 +7,8 @@
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 
+use num_bigint::BigInt;
+use num_traits::FromPrimitive;
 use serde_json::{Map, Number, Value};
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -29,43 +31,56 @@ impl std::ops::Deref for Json {
     }
 }
 
-/// A number as Python holds it: an int or a float.
-#[derive(Debug, Clone, Copy)]
+/// A number as Python holds it: an int of any size, or a float.
+#[derive(Debug, Clone)]
 pub(crate) enum Num {
-    Int(i128),
+    Int(BigInt),
     Float(f64),
 }
 
 impl Num {
+    /// The number as Python parses its text: an int when it has no fraction or exponent.
     pub(crate) fn of(number: &Number) -> Num {
-        if let Some(i) = number.as_i64() {
-            Num::Int(i.into())
-        } else if let Some(u) = number.as_u64() {
-            Num::Int(u.into())
-        } else {
-            Num::Float(number.as_f64().unwrap_or(f64::NAN))
+        let text = number.to_string();
+        if !text.contains(['.', 'e', 'E']) {
+            if let Ok(int) = text.parse::<BigInt>() {
+                return Num::Int(int);
+            }
         }
+        Num::Float(number.as_f64().unwrap_or(f64::NAN))
     }
 
-    pub(crate) fn cmp(self, other: Num) -> Option<Ordering> {
+    /// Python's exact ordering: an int and a float compare by value, never by rounding the int to a float.
+    pub(crate) fn cmp(&self, other: &Num) -> Option<Ordering> {
         match (self, other) {
-            (Num::Int(a), Num::Int(b)) => Some(a.cmp(&b)),
-            (a, b) => a.as_f64().partial_cmp(&b.as_f64()),
+            (Num::Int(a), Num::Int(b)) => Some(a.cmp(b)),
+            (Num::Float(a), Num::Float(b)) => a.partial_cmp(b),
+            (Num::Int(a), Num::Float(b)) => int_float_cmp(a, *b),
+            (Num::Float(a), Num::Int(b)) => int_float_cmp(b, *a).map(Ordering::reverse),
         }
     }
+}
 
-    fn as_f64(self) -> f64 {
-        match self {
-            Num::Int(i) => i as f64,
-            Num::Float(f) => f,
-        }
+fn int_float_cmp(int: &BigInt, float: f64) -> Option<Ordering> {
+    if float.is_nan() {
+        return None;
     }
+    if float.is_infinite() {
+        return Some(if float > 0.0 { Ordering::Less } else { Ordering::Greater });
+    }
+    let floor = float.floor();
+    // A finite float with no fraction converts to an int exactly.
+    let whole = BigInt::from_f64(floor)?;
+    Some(match int.cmp(&whole) {
+        Ordering::Equal if float > floor => Ordering::Less,
+        ordering => ordering,
+    })
 }
 
 /// Python treats `True` as the int 1 when comparing it to a number.
 fn numeric(value: &Value) -> Option<Num> {
     match value {
-        Value::Bool(b) => Some(Num::Int(i128::from(*b))),
+        Value::Bool(b) => Some(Num::Int(BigInt::from(u8::from(*b)))),
         Value::Number(n) => Some(Num::of(n)),
         _ => None,
     }
@@ -81,7 +96,7 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
         }
         _ => match (numeric(a), numeric(b)) {
-            (Some(x), Some(y)) => x.cmp(y) == Some(Ordering::Equal),
+            (Some(x), Some(y)) => x.cmp(&y) == Some(Ordering::Equal),
             _ => false,
         },
     }
@@ -109,6 +124,7 @@ fn from_yaml(yaml: &Yaml) -> Value {
         Yaml::Null | Yaml::BadValue | Yaml::Alias(_) => Value::Null,
         Yaml::Boolean(b) => Value::Bool(*b),
         Yaml::Integer(i) => Value::from(*i),
+        Yaml::Real(text) if is_integer_literal(text) => big_integer(text),
         Yaml::Real(_) => yaml
             .as_f64()
             .and_then(Number::from_f64)
@@ -119,6 +135,18 @@ fn from_yaml(yaml: &Yaml) -> Value {
             Value::Object(entries.iter().map(|(k, v)| (yaml_scalar_text(k), from_yaml(v))).collect::<Map<_, _>>())
         }
     }
+}
+
+/// A decimal integer too large for the YAML parser's i64, which hands it over as a float's text.
+fn is_integer_literal(text: &str) -> bool {
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Python reads an integer of any size exactly; so does this, through serde_json's arbitrary precision.
+fn big_integer(text: &str) -> Value {
+    let int: BigInt = text.strip_prefix('+').unwrap_or(text).parse().expect("checked by is_integer_literal");
+    Value::Number(int.to_string().parse().expect("an integer's digits are a JSON number"))
 }
 
 /// A mapping key as text: JSON keys are strings, and a non-string key fails
