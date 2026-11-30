@@ -12,7 +12,8 @@ from langchain_core.language_models import BaseChatModel
 
 if TYPE_CHECKING:
     from structured2graph.core.hygm.models.graph_models import GraphModel
-    from structured2graph.core.hygm.models.llm_models import LLMGraphModel
+    from structured2graph.core.hygm.models.llm_models import LLMGraphModel, LLMGraphNode, LLMGraphRelationship
+    from structured2graph.database.models import RelationshipInfo
 
 try:
     from .base import BaseModelingStrategy
@@ -211,8 +212,154 @@ class LLMStrategy(BaseModelingStrategy):
 
         return "\n".join(prompt_parts)
 
-    def _convert_llm_to_graph_model(self, llm_model) -> "GraphModel":
+    def _normalize_llm_model(self, llm_model: "LLMGraphModel") -> "LLMGraphModel":
+        """Keep LLM-generated fields that exist in the analyzed schema."""
+        normalized_nodes: list[LLMGraphNode] = []
+
+        for node in llm_model.nodes:
+            columns = self._get_table_columns(node.source_table)
+            if not columns:
+                raise ValueError(f"LLM node '{node.name}' references unknown source table '{node.source_table}'")
+
+            primary_key = self._get_declared_primary_key(node.source_table)
+            if primary_key is None:
+                primary_key = self._resolve_table_column(node.source_table, node.primary_key)
+            if primary_key is None:
+                raise ValueError(f"No primary key found for source table '{node.source_table}'")
+
+            properties = self._normalize_llm_columns(
+                node.source_table,
+                node.properties,
+                "property",
+            )
+            if primary_key not in properties:
+                properties.insert(0, primary_key)
+
+            indexes = self._normalize_llm_columns(node.source_table, node.indexes, "index")
+            constraints = self._normalize_llm_columns(
+                node.source_table,
+                node.constraints,
+                "constraint",
+            )
+
+            normalized_nodes.append(
+                node.model_copy(
+                    update={
+                        "primary_key": primary_key,
+                        "properties": properties,
+                        "indexes": indexes,
+                        "constraints": constraints,
+                    }
+                )
+            )
+
+        return llm_model.model_copy(update={"nodes": normalized_nodes})
+
+    def _normalize_llm_columns(
+        self,
+        table_name: str,
+        requested_columns: list[str],
+        field_name: str,
+    ) -> list[str]:
+        """Resolve LLM column names to schema names and drop hallucinations."""
+        columns = self._get_table_columns(table_name)
+        normalized: list[str] = []
+        for requested in requested_columns:
+            actual = columns.get(requested.casefold())
+            if actual is None:
+                logger.warning(
+                    "Ignoring LLM %s '%s' for table '%s': column is not in the schema",
+                    field_name,
+                    requested,
+                    table_name,
+                )
+                continue
+            if actual not in normalized:
+                normalized.append(actual)
+        return normalized
+
+    def _get_table_info(self, table_name: str) -> Any | None:
+        """Return analyzed metadata for a table, matching names case-insensitively."""
+        database_structure = self._database_structure or {}
+        sections = ("entity_tables", "join_tables", "view_tables", "tables")
+
+        for section in sections:
+            if isinstance(database_structure, dict):
+                tables = database_structure.get(section, {})
+            else:
+                tables = getattr(database_structure, section, {})
+            if not isinstance(tables, dict):
+                continue
+            for candidate, table_info in tables.items():
+                if str(candidate).casefold() == table_name.casefold():
+                    return table_info
+        return None
+
+    def _get_table_columns(self, table_name: str) -> dict[str, str]:
+        """Return a case-insensitive lookup of analyzed columns for a table."""
+        table_info = self._get_table_info(table_name)
+        if table_info is None:
+            return {}
+
+        if isinstance(table_info, dict):
+            raw_columns = table_info.get("schema") or table_info.get("columns") or []
+        else:
+            raw_columns = getattr(table_info, "columns", [])
+
+        columns: dict[str, str] = {}
+        for column in raw_columns:
+            if isinstance(column, dict):
+                name = column.get("field") or column.get("name")
+            else:
+                name = getattr(column, "name", None)
+            if name:
+                columns[str(name).casefold()] = str(name)
+        return columns
+
+    def _resolve_table_column(self, table_name: str, column_name: str | None) -> str | None:
+        """Resolve a requested column to the exact analyzed spelling."""
+        if not column_name:
+            return None
+        return self._get_table_columns(table_name).get(column_name.casefold())
+
+    def _get_declared_primary_key(self, table_name: str) -> str | None:
+        """Return a real primary-key column from analyzed table metadata."""
+        table_info = self._get_table_info(table_name)
+        if table_info is None:
+            return None
+
+        columns = self._get_table_columns(table_name)
+        if isinstance(table_info, dict):
+            primary_keys = table_info.get("primary_keys", [])
+            raw_columns = table_info.get("schema") or table_info.get("columns") or []
+        else:
+            primary_keys = getattr(table_info, "primary_keys", [])
+            raw_columns = getattr(table_info, "columns", [])
+
+        for primary_key in primary_keys:
+            resolved = columns.get(str(primary_key).casefold())
+            if resolved:
+                return resolved
+
+        for column in raw_columns:
+            if isinstance(column, dict):
+                is_primary_key = str(column.get("key", "")).upper() == "PRI"
+                name = column.get("field") or column.get("name")
+            else:
+                is_primary_key = bool(getattr(column, "is_primary_key", False))
+                name = getattr(column, "name", None)
+            if is_primary_key and name:
+                return columns.get(str(name).casefold(), str(name))
+        return None
+
+    def _column_is_known(self, table_name: str, column_name: str) -> bool:
+        """Check that a relationship column exists in analyzed metadata."""
+        return self._resolve_table_column(table_name, column_name) is not None
+
+    def _convert_llm_to_graph_model(self, llm_model: "LLMGraphModel") -> "GraphModel":
         """Convert LLM response to internal GraphModel format."""
+        llm_model = self._normalize_llm_model(llm_model)
+
         # Store the LLM model for use in relationship mapping
         self._current_llm_model = llm_model
 
@@ -235,7 +382,9 @@ class LLMStrategy(BaseModelingStrategy):
         # Convert nodes - preserve original table mapping
         nodes = []
         for llm_node in llm_model.nodes:
-            id_field = self._get_table_primary_key(llm_node.source_table)
+            id_field = self._resolve_table_column(llm_node.source_table, llm_node.primary_key)
+            if id_field is None:
+                raise ValueError(f"No primary key found for source table '{llm_node.source_table}'")
             source = NodeSource(
                 type="table",  # Keep as table source for migration
                 name=llm_node.source_table,  # Use actual source table name
@@ -256,61 +405,32 @@ class LLMStrategy(BaseModelingStrategy):
         # Convert relationships - preserve database structure mapping
         relationships = []
         for llm_rel in llm_model.relationships:
-            # Find the source database relationship information
             db_rel_info = self._find_database_relationship(llm_rel)
 
-            if db_rel_info:
-                # Use actual database structure for migration mapping
-                from_table = db_rel_info.get("from_table", "")
-                location = f"database.schema.{from_table}"
-                rel_source = RelationshipSource(
-                    type=db_rel_info.get("source_type", "table"),
-                    name=db_rel_info.get("constraint_name", llm_rel.name),
-                    location=location,
-                    mapping=db_rel_info.get("mapping", {}),
+            mapping = db_rel_info.get("mapping")
+            from_table = db_rel_info.get("from_table", "")
+            if not isinstance(mapping, dict) or not mapping.get("start_node") or not mapping.get("end_node"):
+                logger.warning(
+                    "Skipping relationship %s: no schema-backed foreign-key mapping was found",
+                    llm_rel.name,
                 )
-            else:
-                # Get source tables for the relationship nodes
-                from_table = self._get_source_table_for_node(llm_rel.from_node)
-                to_table = self._get_source_table_for_node(llm_rel.to_node)
+                continue
 
-                # If we can't find direct mapping, create basic table mapping
-                if from_table and to_table:
-                    # Get primary keys for proper mapping
-                    from_pk = self._get_table_primary_key(from_table)
-                    to_pk = self._get_table_primary_key(to_table)
-
-                    mapping = {
-                        "start_node": f"{from_table}.{from_pk}",
-                        "end_node": f"{to_table}.{to_pk}",
-                        "from_pk": from_pk,
-                        "edge_type": llm_rel.name,
-                        "directionality": llm_rel.directionality,
-                    }
-                    location = f"database.schema.{from_table}"
-                else:
-                    mapping = {
-                        "edge_type": llm_rel.name,
-                        "directionality": llm_rel.directionality,
-                        # Still need start_node and end_node for migration agent
-                        "start_node": "unknown.id",
-                        "end_node": "unknown.id",
-                        "from_pk": "id",
-                    }
-                    location = "ai_analysis"
-
-                # Fallback for relationships without database mapping
-                # Use "table" as a supported type for migration agent
-                rel_source = RelationshipSource(
-                    type="table",
-                    name=llm_rel.name,
-                    location=location,
-                    mapping=mapping,
-                )
+            rel_source = RelationshipSource(
+                type=db_rel_info.get("source_type", "table"),
+                name=db_rel_info.get("constraint_name", llm_rel.name),
+                location=f"database.schema.{from_table}",
+                mapping=mapping,
+            )
 
             properties = []
-            for prop_name in llm_rel.properties:
-                prop_source = PropertySource(field=f"llm.{prop_name}")
+            property_table = mapping.get("join_table") or from_table
+            for prop_name in self._normalize_llm_columns(
+                property_table,
+                llm_rel.properties,
+                "relationship property",
+            ):
+                prop_source = PropertySource(field=f"{property_table}.{prop_name}")
                 graph_prop = GraphProperty(key=prop_name, source=prop_source)
                 properties.append(graph_prop)
 
@@ -373,7 +493,7 @@ class LLMStrategy(BaseModelingStrategy):
             node_constraints=constraints,
         )
 
-    def _find_database_relationship(self, llm_rel) -> dict[str, Any]:
+    def _find_database_relationship(self, llm_rel: "LLMGraphRelationship") -> dict[str, Any]:
         """
         Find the original database relationship information for an LLM
         relationship.
@@ -457,13 +577,19 @@ class LLMStrategy(BaseModelingStrategy):
                     return source_table
         return ""
 
-    def _build_relationship_mapping(self, db_rel, llm_rel, rel_type, reverse=False):
+    def _build_relationship_mapping(
+        self,
+        db_rel: "dict[str, Any] | RelationshipInfo",
+        llm_rel: "LLMGraphRelationship",
+        rel_type: str,
+        reverse: bool = False,
+    ) -> dict[str, Any]:
         """Build relationship mapping from database relationship."""
         if isinstance(db_rel, dict):
             from_table = db_rel.get("to_table" if reverse else "from_table", "")
             to_table = db_rel.get("from_table" if reverse else "to_table", "")
-            from_col = db_rel.get("to_column" if reverse else "from_column", "id")
-            to_col = db_rel.get("from_column" if reverse else "to_column", "id")
+            from_col = db_rel.get("to_column" if reverse else "from_column")
+            to_col = db_rel.get("from_column" if reverse else "to_column")
             join_table = db_rel.get("join_table")
             join_from_col = db_rel.get("join_to_column" if reverse else "join_from_column")
             join_to_col = db_rel.get("join_from_column" if reverse else "join_to_column")
@@ -477,11 +603,32 @@ class LLMStrategy(BaseModelingStrategy):
             join_to_col = getattr(db_rel, "join_from_column" if reverse else "join_to_column", None)
 
         # Get primary keys for the tables from database structure
-        from_table_pk = self._get_table_primary_key(from_table)
+        from_table_pk = self._get_declared_primary_key(from_table)
+        if not from_table_pk or not from_col or not to_col:
+            logger.warning(
+                "Ignoring relationship %s: database mapping is missing real columns",
+                llm_rel.name,
+            )
+            return {}
+
+        if not self._column_is_known(from_table, from_col) or not self._column_is_known(to_table, to_col):
+            logger.warning(
+                "Ignoring relationship %s: database mapping references an unknown column",
+                llm_rel.name,
+            )
+            return {}
 
         # For many-to-many relationships, reference the join table FK columns
         # so the mapping file points at the actual SQL join table
         if rel_type == "many_to_many" and join_table and join_from_col and join_to_col:
+            if not self._column_is_known(join_table, join_from_col) or not self._column_is_known(
+                join_table, join_to_col
+            ):
+                logger.warning(
+                    "Ignoring relationship %s: join mapping references an unknown column",
+                    llm_rel.name,
+                )
+                return {}
             mapping = {
                 "start_node": f"{join_table}.{join_from_col}",
                 "end_node": f"{join_table}.{join_to_col}",
@@ -527,7 +674,11 @@ class LLMStrategy(BaseModelingStrategy):
             "mapping": mapping,
         }
 
-    def _infer_relationship_from_foreign_keys(self, llm_rel, entity_tables):
+    def _infer_relationship_from_foreign_keys(
+        self,
+        llm_rel: "LLMGraphRelationship",
+        entity_tables: dict[str, Any],
+    ) -> dict[str, Any]:
         """Infer relationship mapping from foreign key information."""
         # Find tables that match the relationship nodes
         from_table_name = None
@@ -567,74 +718,51 @@ class LLMStrategy(BaseModelingStrategy):
 
             return {}
 
-        # Check if from_table has a foreign key to to_table
-        from_table_info = entity_tables.get(from_table_name, {})
-        foreign_keys = from_table_info.get("foreign_keys", [])
-
-        for fk in foreign_keys:
-            if isinstance(fk, dict):
-                referenced_table = fk.get("referenced_table", "")
-                fk_column = fk.get("column", "")
-                referenced_column = fk.get("referenced_column", "")
-            else:
-                referenced_table = fk.referenced_table
-                fk_column = fk.column_name
-                referenced_column = fk.referenced_column
-
-            if referenced_table.lower() == to_table_name.lower():
-                # Found a matching foreign key
-                from_table_pk = self._get_table_primary_key(from_table_name)
-                mapping = {
-                    "start_node": f"{from_table_name}.{fk_column}",
-                    "end_node": f"{to_table_name}.{referenced_column}",
-                    "edge_type": llm_rel.name,
-                    "from_pk": from_table_pk,
-                }
-
+        foreign_key_columns = self._get_foreign_key_columns(from_table_name, to_table_name)
+        if foreign_key_columns:
+            fk_column, referenced_column = foreign_key_columns
+            from_table_pk = self._get_declared_primary_key(from_table_name)
+            if from_table_pk:
                 return {
                     "source_type": "table",
                     "constraint_name": llm_rel.name,
                     "from_table": from_table_name,
                     "to_table": to_table_name,
-                    "mapping": mapping,
+                    "mapping": {
+                        "start_node": f"{from_table_name}.{fk_column}",
+                        "end_node": f"{to_table_name}.{referenced_column}",
+                        "edge_type": llm_rel.name,
+                        "from_pk": from_table_pk,
+                    },
                 }
 
         # Check reverse direction
-        to_table_info = entity_tables.get(to_table_name, {})
-        to_foreign_keys = to_table_info.get("foreign_keys", [])
-
-        for fk in to_foreign_keys:
-            if isinstance(fk, dict):
-                referenced_table = fk.get("referenced_table", "")
-                fk_column = fk.get("column", "")
-                referenced_column = fk.get("referenced_column", "")
-            else:
-                referenced_table = fk.referenced_table
-                fk_column = fk.column_name
-                referenced_column = fk.referenced_column
-
-            if referenced_table.lower() == from_table_name.lower():
-                # Found a reverse foreign key - reverse direction
-                to_table_pk = self._get_table_primary_key(to_table_name)
-                mapping = {
-                    "start_node": f"{to_table_name}.{fk_column}",
-                    "end_node": f"{from_table_name}.{referenced_column}",
-                    "edge_type": llm_rel.name,
-                    "from_pk": to_table_pk,
-                }
-
+        foreign_key_columns = self._get_foreign_key_columns(to_table_name, from_table_name)
+        if foreign_key_columns:
+            fk_column, referenced_column = foreign_key_columns
+            to_table_pk = self._get_declared_primary_key(to_table_name)
+            if to_table_pk:
                 return {
                     "source_type": "table",
                     "constraint_name": llm_rel.name,
                     "from_table": to_table_name,
                     "to_table": from_table_name,
-                    "mapping": mapping,
+                    "mapping": {
+                        "start_node": f"{to_table_name}.{fk_column}",
+                        "end_node": f"{from_table_name}.{referenced_column}",
+                        "edge_type": llm_rel.name,
+                        "from_pk": to_table_pk,
+                    },
                 }
 
         # Try additional inference for problematic relationships
         return self._infer_problematic_relationships(llm_rel, entity_tables)
 
-    def _infer_problematic_relationships(self, llm_rel, entity_tables):
+    def _infer_problematic_relationships(
+        self,
+        llm_rel: "LLMGraphRelationship",
+        entity_tables: dict[str, Any],
+    ) -> dict[str, Any]:
         """Handle relationship patterns using generic inference strategies."""
 
         # Try to infer relationship based on table name patterns
@@ -663,15 +791,26 @@ class LLMStrategy(BaseModelingStrategy):
             )
             return {}
 
-        # Try to infer foreign key column based on common patterns
-        fk_column = self._infer_foreign_key_column(from_table, to_table, entity_tables)
+        foreign_key_columns = self._get_foreign_key_columns(from_table, to_table)
+        if not foreign_key_columns:
+            logger.warning(
+                "Skipping relationship %s: no analyzed foreign key connects %s to %s",
+                llm_rel.name,
+                from_table,
+                to_table,
+            )
+            return {}
+
+        fk_column, referenced_column = foreign_key_columns
 
         # Get primary key for from_table
-        from_table_pk = self._get_table_primary_key(from_table)
+        from_table_pk = self._get_declared_primary_key(from_table)
+        if from_table_pk is None:
+            return {}
 
         mapping = {
             "start_node": f"{from_table}.{fk_column}",
-            "end_node": f"{to_table}.{fk_column}",
+            "end_node": f"{to_table}.{referenced_column}",
             "edge_type": llm_rel.name,
             "from_pk": from_table_pk,
         }
@@ -682,7 +821,7 @@ class LLMStrategy(BaseModelingStrategy):
             from_table,
             fk_column,
             to_table,
-            fk_column,
+            referenced_column,
         )
 
         return {
@@ -694,91 +833,36 @@ class LLMStrategy(BaseModelingStrategy):
             "relationship_type": "one_to_many",  # Default assumption
         }
 
-    def _infer_foreign_key_column(self, from_table, to_table, entity_tables):
-        """Infer the most likely foreign key column name."""
+    def _get_foreign_key_columns(self, from_table: str, to_table: str) -> tuple[str, str] | None:
+        """Return the analyzed foreign-key and referenced columns between two tables."""
+        table_info = self._get_table_info(from_table)
+        if table_info is None:
+            return None
 
-        # Check actual foreign keys first
-        from_table_info = entity_tables.get(from_table, {})
-        foreign_keys = from_table_info.get("foreign_keys", [])
+        if isinstance(table_info, dict):
+            foreign_keys = table_info.get("foreign_keys", []) or []
+        else:
+            foreign_keys = getattr(table_info, "foreign_keys", []) or []
 
-        for fk in foreign_keys:
-            if isinstance(fk, dict):
-                referenced_table = fk.get("referenced_table", "")
-                fk_column = fk.get("column", "")
+        for foreign_key in foreign_keys:
+            if isinstance(foreign_key, dict):
+                referenced_table = foreign_key.get("referenced_table", "")
+                fk_column = foreign_key.get("column", "")
+                referenced_column = foreign_key.get("referenced_column", "")
             else:
-                referenced_table = fk.referenced_table
-                fk_column = fk.column_name
+                referenced_table = getattr(foreign_key, "referenced_table", "")
+                fk_column = getattr(foreign_key, "column_name", "")
+                referenced_column = getattr(foreign_key, "referenced_column", "")
 
-            if referenced_table.lower() == to_table.lower():
-                return fk_column
+            if str(referenced_table).casefold() != to_table.casefold():
+                continue
 
-        # Get actual column names from both tables
-        from_columns = []
-        to_columns = []
+            actual_fk = self._resolve_table_column(from_table, str(fk_column))
+            actual_referenced = self._resolve_table_column(to_table, str(referenced_column))
+            if actual_fk and actual_referenced:
+                return actual_fk, actual_referenced
 
-        # Extract column names from from_table
-        from_table_columns = from_table_info.get("columns", [])
-        for col in from_table_columns:
-            if isinstance(col, dict):
-                from_columns.append(col.get("name", ""))
-            else:
-                from_columns.append(getattr(col, "name", str(col)))
-
-        # Extract column names from to_table
-        to_table_info = entity_tables.get(to_table, {})
-        to_table_columns = to_table_info.get("columns", [])
-        for col in to_table_columns:
-            if isinstance(col, dict):
-                to_columns.append(col.get("name", ""))
-            else:
-                to_columns.append(getattr(col, "name", str(col)))
-
-        # Find common columns between the two tables
-        common_columns = set(from_columns) & set(to_columns)
-        if common_columns:
-            # Prefer ID-like columns
-            for col in ["title_id", "name_id", "id"]:
-                if col in common_columns:
-                    return col
-            # Return the first common column
-            return next(iter(common_columns))
-
-        # Try to infer based on table names
-        # For title-related relationships, use title_id
-        if "title" in from_table.lower() or "title" in to_table.lower():
-            if "title_id" in from_columns:
-                return "title_id"
-            if "title_id" in to_columns:
-                return "title_id"
-
-        # For name/person-related relationships, use name_id
-        if (
-            "name" in from_table.lower()
-            or "name" in to_table.lower()
-            or "person" in from_table.lower()
-            or "person" in to_table.lower()
-        ):
-            if "name_id" in from_columns:
-                return "name_id"
-            if "name_id" in to_columns:
-                return "name_id"
-
-        # Look for any ID-like column in from_table
-        for col in from_columns:
-            if col.lower().endswith("_id") or col.lower() == "id":
-                return col
-
-        # Look for any ID-like column in to_table
-        for col in to_columns:
-            if col.lower().endswith("_id") or col.lower() == "id":
-                return col
-
-        # Ultimate fallback - use first column from from_table
-        if from_columns:
-            return from_columns[0]
-
-        # Last resort
-        return "id"
+        return None
 
     def _tables_match_nodes(self, table_name: str, node_name: str) -> bool:
         """Check if a table name matches a node name (flexible matching)."""
@@ -863,6 +947,10 @@ class LLMStrategy(BaseModelingStrategy):
 
     def _get_table_primary_key(self, table_name: str) -> str:
         """Get the primary key column name for a table from database structure."""
+        declared_primary_key = self._get_declared_primary_key(table_name)
+        if declared_primary_key:
+            return declared_primary_key
+
         if not hasattr(self, "_database_structure"):
             return f"{table_name}_id"  # Default fallback
 
