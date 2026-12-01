@@ -57,6 +57,23 @@ class MigrationState(TypedDict):
     existing_meta_graph: Optional[Dict[str, Any]]
 
 
+def source_host_for_memgraph(host: str) -> str:
+    """
+    The host Memgraph uses to reach the source database during the copy.
+
+    ``SQL2MG_SOURCE_HOST`` wins when set, for example a container name on a shared
+    Docker network, or a host name Memgraph Cloud can reach. Otherwise
+    ``localhost`` and ``127.0.0.1`` become ``host.docker.internal``, which only
+    works when Memgraph runs in Docker Desktop.
+    """
+    override = os.getenv("SQL2MG_SOURCE_HOST", "").strip()
+    if override:
+        return override
+    if host in ("localhost", "127.0.0.1"):
+        return "host.docker.internal"
+    return host
+
+
 class SQLToMemgraphAgent:
     """Agent for migrating SQL databases to graph databases."""
 
@@ -165,13 +182,14 @@ class SQLToMemgraphAgent:
 
     def _get_db_config_for_migrate(self, db_config: Dict[str, Any]) -> str:
         """
-        Convert database config for use with migrate module in Memgraph.
+        Convert database config for the copy procedure, which runs inside Memgraph.
 
-        Adjusts localhost/127.0.0.1 to host.docker.internal for Docker.
+        Memgraph has to reach the source database itself. ``SQL2MG_SOURCE_HOST``
+        and ``SQL2MG_SOURCE_PORT`` set the host and port it uses. Without them,
+        ``localhost`` and ``127.0.0.1`` become ``host.docker.internal``, which
+        works when Memgraph runs in Docker Desktop.
         """
-        migrate_host = db_config["host"]
-        if migrate_host == "localhost" or migrate_host == "127.0.0.1":
-            migrate_host = "host.docker.internal"
+        migrate_host = source_host_for_memgraph(db_config["host"])
 
         config_lines = [
             f"user: '{db_config['user']}'",
@@ -180,14 +198,32 @@ class SQLToMemgraphAgent:
             f"database: '{db_config['database']}'",
         ]
 
-        port = db_config.get("port")
+        port = os.getenv("SQL2MG_SOURCE_PORT", "").strip() or db_config.get("port")
         if port:
-            config_lines.append(f"port: {port}")
+            config_lines.append(f"port: {int(port)}")
 
         config_body = ",\n    ".join(config_lines)
         return f"""{{
     {config_body}
 }}"""
+
+    def _copy_procedure_name(self, db_type: str) -> str:
+        """
+        ``cross_database.<db>`` when Memgraph has it (3.11 and later), else ``migrate.<db>``.
+
+        Since Memgraph 3.11, ``migrate.*`` are deprecated aliases of ``cross_database.*``.
+        """
+        if self.memgraph_client:
+            try:
+                rows = self.memgraph_client.query(
+                    "CALL mg.procedures() YIELD name WHERE name = $name RETURN count(name) AS found",
+                    {"name": f"cross_database.{db_type}"},
+                )
+                if rows and rows[0].get("found"):
+                    return f"cross_database.{db_type}"
+            except Exception as e:
+                logger.debug("Could not list Memgraph procedures: %s", e)
+        return f"migrate.{db_type}"
 
     def _qualify_table_name(self, table_name: str, db_config: Dict[str, Any]) -> str:
         """Add schema qualification when needed for the source database."""
@@ -874,7 +910,7 @@ class SQLToMemgraphAgent:
             queries: List[str] = []
             db_config_str = self._get_db_config_for_migrate(source_db_config)
             db_type = source_db_config.get("database_type", "mysql")
-            procedure_name = f"migrate.{db_type}"
+            procedure_name = self._copy_procedure_name(db_type)
             logger.info("Using %s procedure for data ingestion", procedure_name)
 
             for node_def in graph_model.nodes:

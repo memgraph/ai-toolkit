@@ -72,7 +72,7 @@ details to their own specs.
 |---|---|---|---|---|---|---|
 | unstructured2graph | ✓ | `extraction` | | | | |
 | sessions-graph | ✓ | `extraction`, `conversation`, `learning` | | | LLM over text | ✓ |
-| sql2graph | ✓ | | ✓ | Memgraph | SQL catalog, LLM over a schema | ✓ |
+| structured2graph | ✓ | | ✓ | Memgraph | SQL catalog, LLM over a schema | ✓ |
 | Other ecosystem tools | ✓ | | ✓ or their own format (12.1) | | | |
 | Write gate (#159, proposed) | ✓ | | | Memgraph | | |
 
@@ -700,7 +700,7 @@ relations:
 
 - **Sources are names.** `kind` is `table` (relational rows), `graph` (a
   native property graph) or `document` (reserved, 12.3). How to reach a
-  source is each consumer's own configuration, such as sql2graph's database
+  source is each consumer's own configuration, such as structured2graph's database
   settings.
 - **Node bindings.** Each binds one model type to one source. A `table`
   binding names the table and the `id` columns that identify a row. A
@@ -733,9 +733,9 @@ the model with its `extraction` profile is the whole binding.
 ### 6.4 Rendering
 
 A mapping and its model render mechanically to a consumer's own format,
-through a renderer that consumer supplies. For sql2graph's format today:
+through a renderer that consumer supplies. For structured2graph's format today:
 
-| hygm | sql2graph today |
+| hygm | structured2graph today |
 |---|---|
 | node binding, `table` | `NodeSource{type: table}` |
 | property `column` / `path` | `PropertySource.field` |
@@ -767,7 +767,7 @@ idempotent. hygm computes it; it is not a file format.
 
 Target-specific additions that aren't implied by the model, such as a vector
 index on an embedding property, belong in a `memgraph` profile, to be
-registered when the first consumer needs one. This replaces sql2graph's
+registered when the first consumer needs one. This replaces structured2graph's
 `GraphIndex`, `GraphConstraint` and `GraphEnum`.
 
 ## 8. Layer 5: producers
@@ -779,9 +779,9 @@ output passes the same gate (section 9) before anyone uses it.
 |---|---|---|---|
 | `ManualStrategy` | a model file | model | hygm |
 | `OwlImportStrategy` | an OWL ontology | model (10) | hygm |
-| `CatalogStrategy` | a SQL catalog: tables, columns, keys, foreign keys, in a documented source-neutral shape | model and mapping | sql2graph's deterministic strategy |
+| `CatalogStrategy` | a SQL catalog: tables, columns, keys, foreign keys, in a documented source-neutral shape | model and mapping | structured2graph's deterministic strategy |
 | `LlmRecommendationStrategy` | text sessions and a base model | model and its changes | hygm |
-| `LlmSchemaStrategy` | a SQL catalog and a base model and mapping | model and mapping | sql2graph's LLM strategy |
+| `LlmSchemaStrategy` | a SQL catalog and a base model and mapping | model and mapping | structured2graph's LLM strategy |
 
 Producers with heavy dependencies sit behind extras (`hygm[owl]`,
 `hygm[llm]`, `hygm[sql]`), so the core stays dependency-light.
@@ -958,7 +958,7 @@ Equivalence and other axioms stay out. hygm is a schema, not a reasoner.
 ## 11. Layer 6: evolution
 
 A model changes: a user edits it, derivation learns from sessions, a source
-schema grows a column. Today sessions-graph's `Change` and sql2graph's
+schema grows a column. Today sessions-graph's `Change` and structured2graph's
 `ModelOperation`s say this in two vocabularies. hygm gets one:
 
 - **Operations** are pure functions from a model to a model, with a JSON
@@ -971,7 +971,7 @@ schema grows a column. Today sessions-graph's `Change` and sql2graph's
   between them. sessions-graph's `(:OntologyVersion)` nodes are one store
   of versions.
 - **Data migration is the consumer's.** hygm says what changed; moving the
-  data is sessions-graph's or sql2graph's job.
+  data is sessions-graph's or structured2graph's job.
 - **Every key has an operation.** The keys of 4.11–4.17 each have one, so
   `diff` and `apply` cover the whole model:
 
@@ -1007,7 +1007,7 @@ binding labels to sources. Either:
   format everywhere; each tool's loader grows a second input.
 - **B. They keep their own format**, which references a hygm model for its
   labels, keys, hierarchy and descriptions. hygm mappings are what Python
-  producers (sql2graph, migrations) write, and they render losslessly into
+  producers (structured2graph, migrations) write, and they render losslessly into
   each tool's format (6.4).
 
 Recommendation: **B now**. Everyone shares the ontology layer, which is
@@ -1028,7 +1028,7 @@ specified.
 
 ### 12.4 Transformations
 
-sql2graph's `PropertySource.transformation` lets a column be transformed on
+structured2graph's `PropertySource.transformation` lets a column be transformed on
 the way in. This document allows only a column and a JSON path. Anything
 more (casts, concatenation, expressions) means picking an expression
 language every reader implements.
@@ -1088,14 +1088,14 @@ then move.
    (unstructured2graph: `parents`; derivation: `parents`, `properties`,
    `key`). hygm 0.3.0.
 3. **Layers 3 and 4:** mappings, rendering, the Memgraph plan.
-4. **sql2graph onto hygm,** in steps: it emits a hygm model and mapping
+4. **structured2graph onto hygm,** in steps: it emits a hygm model and mapping
    beside its current output; `CatalogStrategy` and `LlmSchemaStrategy`
    move into hygm; its operations become hygm operations; then
    `agents/structured2graph/structured2graph/core/hygm` is deleted. Its per-element statistics
    (`count`, `filling_factor`, `examples`) describe a dataset, not a model,
-   and stay in sql2graph.
+   and stay in structured2graph.
 5. **OWL import** extension (section 10).
-6. **Evolution:** one operation vocabulary for derivation and sql2graph.
+6. **Evolution:** one operation vocabulary for derivation and structured2graph.
 7. **Other ecosystem tools** read the model, then mappings if 12.1 lands
    on A.
 8. **Later, by demand:** inheritance in extraction, hierarchy-aware

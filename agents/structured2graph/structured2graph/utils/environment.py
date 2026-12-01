@@ -133,7 +133,9 @@ def get_required_environment_variables() -> dict[str, str]:
 def get_optional_environment_variables() -> dict[str, str]:
     """Get optional environment variables and their descriptions."""
     optional_vars = {
-        "MEMGRAPH_USERNAME": "Memgraph username (default: empty)",
+        "MEMGRAPH_USERNAME": "Memgraph username (default: empty; MEMGRAPH_USER also works)",
+        "SQL2MG_SOURCE_HOST": "Host Memgraph uses to reach the source database (default: localhost becomes host.docker.internal)",
+        "SQL2MG_SOURCE_PORT": "Port Memgraph uses to reach the source database (default: the source port)",
         "MEMGRAPH_PASSWORD": "Memgraph password (default: empty)",
         "MEMGRAPH_DATABASE": "Memgraph database name (default: memgraph)",
     }
@@ -202,7 +204,8 @@ def get_memgraph_config() -> dict[str, str]:
     """
     return {
         "url": os.getenv("MEMGRAPH_URL", "bolt://localhost:7687"),
-        "username": os.getenv("MEMGRAPH_USERNAME", ""),
+        # MEMGRAPH_USER is what memgraph-toolbox and the other AI Toolkit packages read.
+        "username": os.getenv("MEMGRAPH_USERNAME") or os.getenv("MEMGRAPH_USER", ""),
         "password": os.getenv("MEMGRAPH_PASSWORD", ""),
         "database": os.getenv("MEMGRAPH_DATABASE", "memgraph"),
     }

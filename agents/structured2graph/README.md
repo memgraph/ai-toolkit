@@ -20,7 +20,7 @@ structured2graph:
 - **Python 3.10 or later.**
 - **Memgraph MAGE**, started with `--schema-info-enabled=true`, since structured2graph reads `SHOW SCHEMA INFO`.
 - **A Memgraph Enterprise license to copy data.** The copy runs inside Memgraph through the `cross_database` module (`migrate` before Memgraph 3.11), which needs an Enterprise license since Memgraph 3.13. [Mapping mode](#mapping-mode) copies nothing and needs no license.
-- **Memgraph must reach the SQL database itself**, because the copy runs inside Memgraph. structured2graph rewrites a source host of `localhost` or `127.0.0.1` to `host.docker.internal`, which assumes Memgraph runs in Docker Desktop; on Linux, or for a remote Memgraph, use a host name Memgraph can reach.
+- **Memgraph must reach the SQL database itself**, because the copy runs inside Memgraph. Set `SQL2MG_SOURCE_HOST` (and `SQL2MG_SOURCE_PORT`, if it differs) to the address Memgraph uses for it, such as a container name and its internal port on a shared Docker network. Without it, structured2graph rewrites a source host of `localhost` or `127.0.0.1` to `host.docker.internal`, which only works when Memgraph runs in Docker Desktop.
 - **An LLM API key** only for the LLM strategy, incremental mode and plain-language mapping edits.
 
 ## Installation
@@ -171,9 +171,14 @@ MYSQL_PASSWORD=password
 
 # Memgraph Database
 MEMGRAPH_URL=bolt://localhost:7687
-MEMGRAPH_USERNAME=
+MEMGRAPH_USERNAME=                     # MEMGRAPH_USER also works
 MEMGRAPH_PASSWORD=
 MEMGRAPH_DATABASE=memgraph
+
+# Host Memgraph uses to reach the source database during the copy
+# (default: localhost becomes host.docker.internal)
+# SQL2MG_SOURCE_HOST=postgres
+# SQL2MG_SOURCE_PORT=5432
 
 # LLM API Keys (for LLM-powered features - choose one or more)
 OPENAI_API_KEY=your_openai_key         # For GPT models

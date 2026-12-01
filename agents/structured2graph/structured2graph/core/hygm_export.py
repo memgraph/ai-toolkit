@@ -1,6 +1,6 @@
-"""sql2graph's GraphModel as a hygm model and mapping (hygm/docs/contract.md, sections 4 and 6).
+"""structured2graph's GraphModel as a hygm model and mapping (hygm/docs/contract.md, sections 4 and 6).
 
-The first step of moving sql2graph onto hygm: sql2graph keeps its own
+The first step of moving structured2graph onto hygm: structured2graph keeps its own
 GraphModel and output, and also writes the same model in hygm's files, so other
 tools in the Memgraph ecosystem can read what it decided.
 
@@ -17,7 +17,7 @@ tools in the Memgraph ecosystem can read what it decided.
   `data_type` constraint naming it, or by its source's `migrated_from`)
   becomes its `values`; `existence` constraints become `required`.
 - Statistics (`count`, `filling_factor`, `examples`) describe a dataset, not a
-  model, and stay in sql2graph.
+  model, and stay in structured2graph.
 
 Whatever hygm can't carry is never dropped silently: it is reported as a Gap,
 written beside the files by write_hygm_files().
@@ -55,10 +55,10 @@ from hygm import (
 
 logger = logging.getLogger(__name__)
 
-#: The source a mapping names when the caller doesn't: the one relational database sql2graph reads.
+#: The source a mapping names when the caller doesn't: the one relational database structured2graph reads.
 DEFAULT_SOURCE = "sql"
 
-#: sql2graph property type names (Memgraph's schema-info names and data_type
+#: structured2graph property type names (Memgraph's schema-info names and data_type
 #: constraint types), lowercased, to hygm's logical types.
 _LOGICAL_TYPES: dict[str, PropertyType] = {
     "string": "string",
@@ -91,7 +91,7 @@ _TABLE_RELATION_SOURCES = {"table", "view", "many_to_many"}
 
 @dataclass(frozen=True)
 class Gap:
-    """Something in sql2graph's GraphModel that the hygm files don't carry.
+    """Something in structured2graph's GraphModel that the hygm files don't carry.
 
     Attributes:
         element: What it belongs to, e.g. "node Customer" or "relationship PLACED".
@@ -123,10 +123,10 @@ class HygmFiles(NamedTuple):
 def graph_model_to_hygm(
     graph_model: Any, *, source: str = DEFAULT_SOURCE, model_path: str = "model.yaml"
 ) -> HygmExport:
-    """Convert sql2graph's GraphModel into a hygm model and a mapping onto one `table` source.
+    """Convert structured2graph's GraphModel into a hygm model and a mapping onto one `table` source.
 
     Args:
-        graph_model: sql2graph's GraphModel (core.hygm.models.graph_models).
+        graph_model: structured2graph's GraphModel (core.hygm.models.graph_models).
         source: The name the mapping gives the source database.
         model_path: The model file's path as the mapping refers to it,
             relative to the mapping file.
@@ -143,7 +143,7 @@ def graph_model_to_hygm(
 
 
 def write_hygm_files(graph_model: Any, beside: str | Path, *, source: str = DEFAULT_SOURCE) -> HygmFiles:
-    """Write `graph_model` as hygm files next to `beside`, sql2graph's own output file.
+    """Write `graph_model` as hygm files next to `beside`, structured2graph's own output file.
 
     For `out/shop.json` it writes `out/shop.model.yaml`, `out/shop.mapping.yaml`
     (whose `model` names the model file) and `out/shop.hygm-gaps.yaml`, which
@@ -203,7 +203,7 @@ class _NodeDraft:
 @dataclass
 class _RelationDraft:
     label: str
-    pairs: list[tuple[str, str]]  # the (start, end) types sql2graph connects with it
+    pairs: list[tuple[str, str]]  # the (start, end) types structured2graph connects with it
     properties: dict[str, Property] = field(default_factory=dict)
     bindings: list[RelationBinding] = field(default_factory=list)
 
@@ -248,7 +248,7 @@ class _Converter:
         if not result.success:
             raise ModelError(
                 [issue.code or "invalid_format" for issue in result.critical_issues],
-                "sql2graph's model converts to an invalid hygm model: "
+                "structured2graph's model converts to an invalid hygm model: "
                 + "; ".join(issue.message for issue in result.critical_issues),
             )
         check_mapping(mapping, model)
@@ -345,7 +345,7 @@ class _Converter:
             self.gap(
                 element,
                 "type_conflict",
-                f"declared as {existing.type} and as {declared.type} by two sql2graph elements; kept {existing.type}",
+                f"declared as {existing.type} and as {declared.type} by two structured2graph elements; kept {existing.type}",
             )
 
     def logical_type(self, types: list[dict[str, Any]], element: str) -> PropertyType:
