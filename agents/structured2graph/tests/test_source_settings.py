@@ -34,17 +34,17 @@ class _Client:
     def __init__(self, found):
         self.found = found
 
-    def query(self, query, params=None):
+    def query(self, query, params):
         return [{"found": 1 if params["name"] in self.found else 0}]
 
 
 def test_copy_uses_cross_database_when_memgraph_has_it():
     agent = SQLToMemgraphAgent.__new__(SQLToMemgraphAgent)
 
-    agent.memgraph_client = _Client({"cross_database.postgresql"})
+    agent.memgraph_client = _Client({"cross_database.postgresql"})  # ty: ignore[invalid-assignment]
     assert agent._copy_procedure_name("postgresql") == "cross_database.postgresql"
 
-    agent.memgraph_client = _Client(set())
+    agent.memgraph_client = _Client(set())  # ty: ignore[invalid-assignment]
     assert agent._copy_procedure_name("postgresql") == "migrate.postgresql"
 
 
