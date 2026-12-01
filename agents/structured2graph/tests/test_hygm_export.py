@@ -589,17 +589,11 @@ def test_sakila_through_the_deterministic_strategy_validates(tmp_path):
     assert set(model.node_labels()) == {t.title() for t in structure["entity_tables"]}
     assert len(mapping.nodes) == len(graph_model.nodes)
     assert all(model.key_of(label) for label in model.node_labels())
-    # structured2graph's join-table heuristic makes store and inventory relationships,
-    # so the foreign keys onto them end at labels no node has: structured2graph's own
-    # model is inconsistent there, and the export says so rather than guessing.
-    dropped = {g.element for g in gaps if g.kind == "undeclared_endpoint"}
-    assert dropped == {
-        "relationship CUSTOMER_TO_STORE",
-        "relationship STAFF_TO_STORE",
-        "relationship INVENTORY",
-        "relationship RENTAL_TO_INVENTORY",
-    }
-    assert {g.kind for g in gaps} <= {"undeclared_endpoint", "index"}
+    # store and inventory have their own keys and are referenced, so they are
+    # nodes, and every foreign key onto them ends at a label the model has.
+    assert {"Store", "Inventory"} <= set(model.node_labels())
+    assert not [g.element for g in gaps if g.kind == "undeclared_endpoint"]
+    assert {g.kind for g in gaps} <= {"index"}
 
     files = write_hygm_files(graph_model, tmp_path / "sakila.json", source="sakila")
     assert (

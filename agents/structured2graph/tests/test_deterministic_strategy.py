@@ -105,3 +105,10 @@ def test_composite_constraint_query_names_every_property():
 def test_migration_fails_when_a_step_or_query_failed():
     assert migration_failed({"success": False, "errors": ["Query execution failed: ..."]})
     assert not migration_failed({"success": True, "validation_report": {"issues": [{"severity": "CRITICAL"}]}})
+
+
+def test_tables_with_their_own_key_stay_nodes():
+    labels = {node.primary_label for node in _sakila_model().nodes}
+
+    assert {"Inventory", "Store"} <= labels
+    assert _edge(_sakila_model(), "RENTAL_TO_INVENTORY")
