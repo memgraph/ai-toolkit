@@ -12,18 +12,22 @@ Convert unstructured documents into knowledge graphs within [Memgraph](https://m
 
 ## Installation
 
-Install from source:
-
 ```bash
-git clone https://github.com/memgraph/ai-toolkit.git
-cd ai-toolkit/unstructured2graph
-pip install -e .
+pip install unstructured2graph
 ```
 
 For full document support (PDF, DOCX, etc.):
 
 ```bash
-pip install -e ".[all-docs]"
+pip install "unstructured2graph[all-docs]"
+```
+
+To work on the code, install it from source instead:
+
+```bash
+git clone https://github.com/memgraph/ai-toolkit.git
+cd ai-toolkit/unstructured2graph
+pip install -e .
 ```
 
 GLiNER2, the default extraction backend, comes with the package. Local inference
@@ -141,6 +145,16 @@ grouped = await from_texts(
 > stores are no longer written there. See the
 > [lightrag-memgraph README](../integrations/lightrag-memgraph/README.md#storage--persistence)
 > for the label/index schema and opt-out flags.
+>
+> These stores live in the same Memgraph database as your graph, under their
+> own labels (`LightRAGKV_<workspace>_<namespace>`,
+> `LightRAGVector_<workspace>_<namespace>`, `LightRAGDocStatus_<workspace>`), so
+> exclude them from queries over your data, or use the opt-out flags.
+
+> **Dropped records:** when the LLM's extraction output doesn't follow
+> LightRAG's expected format, LightRAG logs a warning and skips that record,
+> so some entities or relationships can be missing from the graph. Check the
+> log for these warnings after ingestion.
 
 ## Entity typing / ontology
 
@@ -153,7 +167,7 @@ An extraction backend writes every extracted entity under a single **workspace**
 
 Neither flag ever deletes or rejects a node — the workspace label and raw `entity_type` are always preserved. Re-running after growing the ontology clears the flag on entities that now conform.
 
-The ontology is a YAML file. `ontology_path` defaults to a bundled `default_ontology.yaml` that mirrors LightRAG's built-in vocabulary (Person, Creature, Organization, Location, Event, Concept, Method, Content, Data, Artifact, NaturalObject). A custom one looks like:
+The ontology is a YAML file. `ontology_path` defaults to a bundled `default_ontology.yaml` that mirrors LightRAG's built-in vocabulary (Person, Creature, Organization, Location, Event, Concept, Method, Content, Data, Artifact, NaturalObject). The default is entity-only: it declares no `relation_types`, so `GLiNER2Backend` with the default ontology extracts entities but no relations between them. For relations, or for types that fit your domain, write your own. A custom one looks like:
 
 ```yaml
 entity_types:
@@ -276,3 +290,11 @@ export OPENAI_API_KEY="your-api-key"
 ```
 
 `GLiNER2Backend` needs no API key — it runs entirely locally.
+
+## Running the tests
+
+```bash
+pytest
+```
+
+The end-to-end tests need a live Memgraph at `MEMGRAPH_URL` (default `bolt://localhost:7687`) and skip without one. They delete every node, so they also skip when that database already holds data. Point `MEMGRAPH_URL` at an empty test database, or set `UNSTRUCTURED2GRAPH_TESTS_ALLOW_WIPE=1` to let them wipe it.
