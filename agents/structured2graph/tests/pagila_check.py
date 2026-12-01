@@ -12,6 +12,7 @@ import sys
 
 import psycopg2
 from neo4j import GraphDatabase
+from typing_extensions import LiteralString
 
 # One label per table; join tables and partitions get none.
 NODES = {
@@ -77,7 +78,7 @@ def main() -> int:
             cursor.execute(query)
             return cursor.fetchone()[0]
 
-    def cypher(query: str) -> dict[str, int]:
+    def cypher(query: LiteralString) -> dict[str, int]:
         records, _, _ = driver.execute_query(query)
         return {record["name"]: record["count"] for record in records}
 
