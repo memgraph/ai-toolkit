@@ -62,3 +62,6 @@ resolved/
 hygm runs them in `tests/test_conformance.py` (models),
 `tests/test_mapping_conformance.py` (mappings) and `tests/test_resolved.py`
 (the resolved form).
+The Rust crate in [`../rust/`](../rust/) runs the model fixtures and the
+valid resolved outputs in `tests/conformance.rs`, so a fixture change fails
+whichever implementation hasn't followed it.

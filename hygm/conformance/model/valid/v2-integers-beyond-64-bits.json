@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "node_types": [
+    {
+      "label": "Ledger",
+      "description": "a ledger",
+      "properties": [
+        {"name": "notes", "type": "json", "default": {"id": 9223372036854775809}},
+        {"name": "balance", "type": "integer", "minimum": 9223372036854775808, "default": 9223372036854775809}
+      ]
+    }
+  ]
+}

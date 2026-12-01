@@ -1,0 +1,5 @@
+version: 2
+node_types:
+  - {label: Ledger, description: a ledger, properties: [{name: count, type: float, value: 9007199254740993}]}
+individuals:
+  - {id: main, type: Ledger, properties: {count: 9007199254740992.0}}

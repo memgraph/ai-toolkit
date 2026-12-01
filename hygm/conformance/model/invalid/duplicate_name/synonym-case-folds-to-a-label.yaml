@@ -1,0 +1,4 @@
+version: 2
+node_types:
+  - {label: S, description: a type labelled S}
+  - {label: Ship, description: a ship, synonyms: ["ſ"]}
