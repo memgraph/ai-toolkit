@@ -47,10 +47,10 @@ class CypherGenerator:
             if graph_constraint.labels:
                 label = graph_constraint.labels[0]  # Use first label
 
-                if graph_constraint.type == "unique":
-                    for prop in graph_constraint.properties:
-                        query = f"CREATE CONSTRAINT ON (n:{label}) ASSERT n.{prop} IS UNIQUE"
-                        queries.append(query)
+                if graph_constraint.type == "unique" and graph_constraint.properties:
+                    # Several properties form one composite constraint.
+                    props = ", ".join(f"n.{prop}" for prop in graph_constraint.properties)
+                    queries.append(f"CREATE CONSTRAINT ON (n:{label}) ASSERT {props} IS UNIQUE")
 
                 # Add support for other constraint types if needed
                 elif graph_constraint.type == "existence":

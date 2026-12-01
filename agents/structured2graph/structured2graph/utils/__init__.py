@@ -14,7 +14,9 @@ from .config import (
 )
 from .environment import (
     DatabaseConnectionError,
+    DataCopyUnavailableError,
     MigrationEnvironmentError,
+    check_data_copy_available,
     get_memgraph_config,
     get_optional_environment_variables,
     get_required_environment_variables,
@@ -31,11 +33,13 @@ from .environment import (
 )
 
 __all__ = [
+    "DataCopyUnavailableError",
     "DatabaseConnectionError",
     # Configuration utilities
     "MigrationConfig",
     # Environment utilities
     "MigrationEnvironmentError",
+    "check_data_copy_available",
     "get_available_presets",
     "get_memgraph_config",
     "get_optional_environment_variables",

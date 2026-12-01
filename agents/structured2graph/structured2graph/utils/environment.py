@@ -18,6 +18,10 @@ class MigrationEnvironmentError(Exception):
     """Custom exception for environment-related errors."""
 
 
+class DataCopyUnavailableError(Exception):
+    """Memgraph can't copy data from the source database (no cross_database module)."""
+
+
 class DatabaseConnectionError(Exception):
     """Custom exception for database connection errors."""
 
@@ -252,6 +256,44 @@ def probe_memgraph_connection(memgraph_config: dict[str, str]) -> tuple[bool, st
         return False, f"Missing Memgraph dependencies: {e}"
     except Exception as e:  # pylint: disable=broad-except
         return False, f"Connection error: {e}"
+
+
+def check_data_copy_available(memgraph_config: dict[str, str], db_type: str) -> None:
+    """
+    Check that Memgraph can copy rows from the source database.
+
+    The copy runs inside Memgraph through the ``cross_database`` module
+    (``migrate`` before Memgraph 3.11), which needs a Memgraph Enterprise
+    license since Memgraph 3.13. Without it every copy query fails.
+
+    Raises:
+        DataCopyUnavailableError: If the procedure for ``db_type`` isn't loaded
+    """
+    from memgraph_toolbox.api.memgraph import Memgraph
+
+    client = Memgraph(
+        url=str(memgraph_config.get("url", "bolt://localhost:7687")),
+        username=str(memgraph_config.get("username", "")),
+        password=str(memgraph_config.get("password", "")),
+        database=str(memgraph_config.get("database", "memgraph")),
+    )
+    try:
+        rows = client.query(
+            "CALL mg.procedures() YIELD name WHERE name IN $names RETURN count(name) AS found",
+            {"names": [f"cross_database.{db_type}", f"migrate.{db_type}"]},
+        )
+    finally:
+        client.close()
+
+    if not rows or not rows[0].get("found"):
+        raise DataCopyUnavailableError(
+            f"Memgraph has no cross_database.{db_type} procedure, so it can't copy data "
+            "from the source database.\n"
+            "Copying data needs Memgraph MAGE with a Memgraph Enterprise license "
+            "(MEMGRAPH_ORGANIZATION_NAME and MEMGRAPH_ENTERPRISE_LICENSE).\n"
+            "To query the SQL tables as a graph without copying, run with --mapping "
+            "and load the file into MemGQL; that needs no license."
+        )
 
 
 def validate_llm_providers() -> tuple[bool, list[str], list[str]]:

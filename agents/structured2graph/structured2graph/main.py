@@ -22,6 +22,8 @@ from pathlib import Path
 from structured2graph.utils import (  # noqa: E402
     MigrationEnvironmentError,
     DatabaseConnectionError,
+    DataCopyUnavailableError,
+    check_data_copy_available,
     setup_and_validate_environment,
     validate_llm_providers,
     probe_all_connections,
@@ -349,6 +351,17 @@ def run_migration(
     # Run the migration with the user's chosen settings
     result = agent.migrate(source_db_config, memgraph_config)
     return result, agent
+
+
+def migration_failed(result: Dict[str, Any]) -> bool:
+    """
+    A migration fails when a step or a query failed.
+
+    Validation issues alone don't fail it: the validator compares schemas, so
+    it also reports a property or relationship whose source column is NULL in
+    every row, which is a correct migration.
+    """
+    return not result.get("success", False)
 
 
 def print_migration_results(result: Dict[str, Any]) -> None:
@@ -865,6 +878,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             # Probe database connections
             print("🔌 Testing database connections...")
             probe_all_connections(source_db_config, memgraph_config)
+            check_data_copy_available(memgraph_config, source_db_config.get("database_type", "mysql"))
             print("✅ All connections verified")
             print()
 
@@ -893,11 +907,18 @@ def main(argv: Optional[list[str]] = None) -> None:
 
             # Display results
             print_migration_results(result)
+            if migration_failed(result):
+                sys.exit(1)
 
     except MigrationEnvironmentError as e:
         print("\n❌ Environment Setup Error:")
         print(str(e))
         print_environment_help()
+        sys.exit(1)
+
+    except DataCopyUnavailableError as e:
+        print("\n❌ Memgraph can't copy the data:")
+        print(str(e))
         sys.exit(1)
 
     except DatabaseConnectionError as e:
