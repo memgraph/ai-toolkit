@@ -11,6 +11,7 @@ on:
       - "integrations/langchain-memgraph/**"
       - "integrations/lightrag-memgraph/**"
       - "unstructured2graph/**"
+      - "agents/structured2graph/**"
       - "context-graph/skills-graph/**"
       - "context-graph/actions-graph/**"
       - "context-graph/memgraph-context-graph/**"
@@ -32,6 +33,7 @@ on:
       - "integrations/langchain-memgraph/**"
       - "integrations/lightrag-memgraph/**"
       - "unstructured2graph/**"
+      - "agents/structured2graph/**"
       - "context-graph/skills-graph/**"
       - "context-graph/actions-graph/**"
       - "context-graph/memgraph-context-graph/**"
@@ -61,6 +63,7 @@ jobs:
       langchain-memgraph: ${{ steps.filter.outputs.langchain-memgraph }}
       lightrag-memgraph: ${{ steps.filter.outputs.lightrag-memgraph }}
       unstructured2graph: ${{ steps.filter.outputs.unstructured2graph }}
+      structured2graph: ${{ steps.filter.outputs.structured2graph }}
       memgraph-context-graph: ${{ steps.filter.outputs.memgraph-context-graph }}
       skills-graph: ${{ steps.filter.outputs.skills-graph }}
       actions-graph: ${{ steps.filter.outputs.actions-graph }}
@@ -108,6 +111,13 @@ jobs:
               - '.github/workflows/tests.yaml'
             unstructured2graph:
               - 'unstructured2graph/**'
+              - 'hygm/**'
+              - 'memgraph-toolbox/**'
+              - 'uv.lock'
+              - 'pyproject.toml'
+              - '.github/workflows/tests.yaml'
+            structured2graph:
+              - 'agents/structured2graph/**'
               - 'hygm/**'
               - 'memgraph-toolbox/**'
               - 'uv.lock'
@@ -183,6 +193,118 @@ jobs:
               - 'uv.lock'
               - 'pyproject.toml'
               - '.github/workflows/tests.yaml'
+
+  test-structured2graph:
+    needs: changes
+    if: ${{ needs.changes.outputs.structured2graph == 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.10", "3.13"]' || '["3.10", "3.12", "3.13"]') }}
+    defaults:
+      run:
+        working-directory: agents/structured2graph
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      # The two deselected tests call an LLM and a source database; the Pagila job covers a real run.
+      - name: Run tests
+        run: >-
+          uv run --package structured2graph --group dev pytest tests
+          --deselect tests/test_integration.py::test_comprehensive_sql_to_graph_conversion
+          --deselect tests/test_integration.py::test_environment_setup
+
+  # Copies Pagila from PostgreSQL into a licensed Memgraph with the rules strategy and checks
+  # every label and relationship count against PostgreSQL. The copy runs inside Memgraph
+  # (cross_database), which needs an Enterprise licence.
+  test-structured2graph-pagila:
+    needs: changes
+    if: ${{ needs.changes.outputs.structured2graph == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MEMGRAPH_ENTERPRISE_LICENSE: ${{ secrets.MEMGRAPH_ENTERPRISE_LICENSE }}
+      MEMGRAPH_ORGANIZATION_NAME: ${{ secrets.MEMGRAPH_ORGANIZATION_NAME }}
+      PAGILA_COMMIT: 6ea53f812254c91a602f61c0ef62beca3fa676b1
+      SOURCE_DB_TYPE: postgresql
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DATABASE: pagila
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_SCHEMA: public
+      MEMGRAPH_URL: bolt://localhost:7687
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      # Fork PRs and repos without the secrets can't copy data. Say so rather than pass silently.
+      - name: Check for an Enterprise licence
+        id: licence
+        run: |
+          if [ -z "$MEMGRAPH_ENTERPRISE_LICENSE" ] || [ -z "$MEMGRAPH_ORGANIZATION_NAME" ]; then
+            echo "::warning title=structured2graph Pagila run not tested::skipped: no licence (MEMGRAPH_ENTERPRISE_LICENSE / MEMGRAPH_ORGANIZATION_NAME secrets)"
+            echo "### structured2graph Pagila run: skipped, no Enterprise licence" >> "$GITHUB_STEP_SUMMARY"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start PostgreSQL and load Pagila
+        if: ${{ steps.licence.outputs.present == 'true' }}
+        run: |
+          docker run -d -p 5432:5432 --name pagila -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -e POSTGRES_DB=pagila postgres:18
+          for _ in $(seq 1 30); do
+            docker exec pagila pg_isready -h 127.0.0.1 -U postgres -d pagila >/dev/null 2>&1 && break
+            sleep 2
+          done
+          # Only film_embedding fails to load: it needs pgvector, which postgres:18 does not ship.
+          base="https://raw.githubusercontent.com/devrimgunduz/pagila/${PAGILA_COMMIT}"
+          for file in pagila-schema.sql pagila-data.sql; do
+            curl -fsSL "$base/$file" | docker exec -i pagila psql -q -U postgres -d pagila >/dev/null
+          done
+          docker exec pagila psql -U postgres -d pagila -Atc "SELECT COUNT(*) FROM rental"
+
+      # Memgraph reaches PostgreSQL itself: structured2graph rewrites localhost to host.docker.internal.
+      - name: Start a licensed Memgraph
+        if: ${{ steps.licence.outputs.present == 'true' }}
+        run: |
+          docker run -d -p 7687:7687 --name memgraph --add-host=host.docker.internal:host-gateway \
+            -e MEMGRAPH_ENTERPRISE_LICENSE -e MEMGRAPH_ORGANIZATION_NAME \
+            memgraph/memgraph-mage:latest --schema-info-enabled=true --telemetry-enabled=false
+          for _ in $(seq 1 30); do
+            if (echo > /dev/tcp/localhost/7687) 2>/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs memgraph || true
+          exit 1
+
+      - name: Run structured2graph on Pagila
+        if: ${{ steps.licence.outputs.present == 'true' }}
+        run: >-
+          uv run --package structured2graph structured2graph
+          --strategy deterministic --mode automatic --meta-graph reset < /dev/null
+
+      - name: Compare Memgraph with PostgreSQL
+        if: ${{ steps.licence.outputs.present == 'true' }}
+        run: uv run --package structured2graph python agents/structured2graph/tests/pagila_check.py
 
   test-memgraph-toolbox:
     needs: changes
