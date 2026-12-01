@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -22,7 +23,7 @@ from structured2graph.database.adapters.postgresql import PostgreSQLAnalyzer
 class _Cursor:
     def __init__(self, rows):
         self.rows = rows
-        self.params = None
+        self.params: Any = None
 
     def execute(self, query, params=None):
         self.params = params
@@ -54,7 +55,7 @@ def test_partitioned_table_gets_the_foreign_keys_of_its_partitions_once():
             ("rental_id", "rental", "rental_id", "payment_p2022_02_rental_id_fkey"),
         ]
     )
-    analyzer._get_partition_names = lambda table_name: ["payment_p2022_01", "payment_p2022_02"]
+    analyzer._get_partition_names = lambda table_name: ["payment_p2022_01", "payment_p2022_02"]  # ty: ignore[invalid-assignment]
 
     foreign_keys = analyzer.get_foreign_keys("payment")
 
