@@ -78,11 +78,19 @@ class PostgreSQLAnalyzer(DatabaseAnalyzer):
         connection = self._require_connection()
         schema = self._schema_name()
         query = """
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = %s
-          AND table_type IN ('BASE TABLE', 'VIEW')
-        ORDER BY table_name
+        SELECT t.table_name
+        FROM information_schema.tables AS t
+        WHERE t.table_schema = %s
+          AND t.table_type IN ('BASE TABLE', 'VIEW')
+          AND NOT EXISTS (
+            SELECT 1
+            FROM pg_catalog.pg_class AS c
+            JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE n.nspname = t.table_schema
+              AND c.relname = t.table_name
+              AND c.relispartition
+          )
+        ORDER BY t.table_name
         """
 
         cursor = connection.cursor()
@@ -155,8 +163,14 @@ class PostgreSQLAnalyzer(DatabaseAnalyzer):
         return columns
 
     def get_foreign_keys(self, table_name: str) -> list[ForeignKeyInfo]:
+        """Foreign keys of a table, including those declared only on its partitions.
+
+        Partitions aren't modelled as tables of their own (see ``get_tables``), so
+        a foreign key that exists only on the partitions belongs to the parent.
+        """
         connection = self._require_connection()
         schema = self._schema_name()
+        table_names = [table_name, *self._get_partition_names(table_name)]
         query = """
         SELECT
             kcu.column_name,
@@ -171,24 +185,59 @@ class PostgreSQLAnalyzer(DatabaseAnalyzer):
           ON ccu.constraint_name = tc.constraint_name
          AND ccu.table_schema = tc.table_schema
         WHERE tc.table_schema = %s
-          AND tc.table_name = %s
+          AND tc.table_name = ANY(%s)
           AND tc.constraint_type = 'FOREIGN KEY'
-        ORDER BY tc.constraint_name, kcu.ordinal_position
+        ORDER BY tc.table_name <> %s, tc.constraint_name, kcu.ordinal_position
+        """
+
+        cursor = connection.cursor()
+        cursor.execute(query, (schema, table_names, table_name))
+        foreign_keys: list[ForeignKeyInfo] = []
+        seen: set[tuple[str, str, str]] = set()
+        for column_name, referenced_table, referenced_column, constraint_name in cursor.fetchall():
+            key = (column_name, referenced_table, referenced_column)
+            if key in seen:
+                continue
+            seen.add(key)
+            foreign_keys.append(
+                ForeignKeyInfo(
+                    column_name=column_name,
+                    referenced_table=referenced_table,
+                    referenced_column=referenced_column,
+                    constraint_name=constraint_name,
+                )
+            )
+        cursor.close()
+        return foreign_keys
+
+    def _get_partition_names(self, table_name: str) -> list[str]:
+        """Names of every partition of a table, at any depth; empty if it isn't partitioned."""
+        connection = self._require_connection()
+        schema = self._schema_name()
+        query = """
+        WITH RECURSIVE partitions(oid) AS (
+            SELECT i.inhrelid
+            FROM pg_catalog.pg_inherits AS i
+            JOIN pg_catalog.pg_class AS parent ON parent.oid = i.inhparent
+            JOIN pg_catalog.pg_namespace AS n ON n.oid = parent.relnamespace
+            WHERE n.nspname = %s AND parent.relname = %s
+          UNION
+            SELECT i.inhrelid
+            FROM pg_catalog.pg_inherits AS i
+            JOIN partitions AS p ON i.inhparent = p.oid
+        )
+        SELECT c.relname
+        FROM partitions AS p
+        JOIN pg_catalog.pg_class AS c ON c.oid = p.oid
+        WHERE c.relispartition AND c.relkind IN ('r', 'p')
+        ORDER BY c.relname
         """
 
         cursor = connection.cursor()
         cursor.execute(query, (schema, table_name))
-        foreign_keys = [
-            ForeignKeyInfo(
-                column_name=row[0],
-                referenced_table=row[1],
-                referenced_column=row[2],
-                constraint_name=row[3],
-            )
-            for row in cursor.fetchall()
-        ]
+        names = [row[0] for row in cursor.fetchall()]
         cursor.close()
-        return foreign_keys
+        return names
 
     def get_table_data(self, table_name: str, limit: int | None = None) -> list[dict[str, Any]]:
         connection = self._require_connection()
@@ -216,6 +265,22 @@ class PostgreSQLAnalyzer(DatabaseAnalyzer):
             raise ImportError("psycopg2 is required for PostgreSQL support")
 
         query = sql.SQL("SELECT COUNT(*) FROM {}.{}").format(sql.Identifier(schema), sql.Identifier(table_name))
+
+        cursor = connection.cursor()
+        cursor.execute(query)
+        count = cursor.fetchone()[0]
+        cursor.close()
+        return int(count)
+
+    def count_non_null(self, table_name: str, column_name: str) -> int | None:
+        connection = self._require_connection()
+        schema = self._schema_name()
+        if sql is None:  # pragma: no cover - import guard
+            raise ImportError("psycopg2 is required for PostgreSQL support")
+
+        query = sql.SQL("SELECT COUNT({}) FROM {}.{}").format(
+            sql.Identifier(column_name), sql.Identifier(schema), sql.Identifier(table_name)
+        )
 
         cursor = connection.cursor()
         cursor.execute(query)

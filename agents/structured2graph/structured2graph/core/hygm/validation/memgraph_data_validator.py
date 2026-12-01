@@ -9,6 +9,7 @@ migration success.
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from ..models.graph_models import GraphModel
@@ -32,16 +33,25 @@ class MemgraphDataValidator(BaseValidator):
     GraphModel specification.
     """
 
-    def __init__(self, memgraph_connection):
+    def __init__(
+        self,
+        memgraph_connection,
+        count_source_values: Callable[[str, str], int | None] | None = None,
+    ):
         """
         Initialize validator with Memgraph connection.
 
         Args:
             memgraph_connection: Connection to Memgraph database
                 (adapter or raw connection)
+            count_source_values: Optional ``(table, column) -> count`` of the
+                non-NULL values in the source. A property or relationship that
+                is missing in Memgraph, but whose source column is NULL in
+                every row, is reported as INFO instead of CRITICAL.
         """
         super().__init__()
         self.connection = memgraph_connection
+        self.count_source_values = count_source_values
         self._cached_data_counts = None  # Cache for data counts to avoid repeated queries
 
     def validate(self, expected_model: GraphModel, **kwargs) -> ValidationResult:
@@ -392,7 +402,7 @@ class MemgraphDataValidator(BaseValidator):
         """
         nodes = []
         for node in model.nodes:
-            node_info = {"labels": node.labels, "properties": {}}
+            node_info = {"labels": node.labels, "properties": {}, "property_sources": {}}
 
             # Convert properties to simple format
             for prop in node.properties:
@@ -401,6 +411,9 @@ class MemgraphDataValidator(BaseValidator):
                     prop_types = prop.types if hasattr(prop, "types") else []
                     primary_type = self._get_primary_type(prop_types)
                     node_info["properties"][prop.key] = primary_type
+                    source_field = getattr(getattr(prop, "source", None), "field", None)
+                    if source_field:
+                        node_info["property_sources"][prop.key] = source_field
                 else:
                     # Handle string properties
                     node_info["properties"][str(prop)] = "String"
@@ -409,7 +422,7 @@ class MemgraphDataValidator(BaseValidator):
 
         relationships = []
         for edge in model.edges:
-            rel_info = {"type": edge.edge_type, "properties": {}}
+            rel_info = {"type": edge.edge_type, "properties": {}, "source_column": self._edge_source_column(edge)}
 
             # Convert properties
             for prop in edge.properties:
@@ -468,6 +481,28 @@ class MemgraphDataValidator(BaseValidator):
             "indexes": indexes,
             "constraints": constraints,
         }
+
+    @staticmethod
+    def _edge_source_column(edge) -> str | None:
+        """The ``table.column`` whose values create an edge: the foreign key or join table column."""
+        source = getattr(edge, "source", None)
+        mapping = getattr(source, "mapping", None) or {}
+        if getattr(source, "type", None) == "many_to_many":
+            if mapping.get("join_table") and mapping.get("join_from_column"):
+                return f"{mapping['join_table']}.{mapping['join_from_column']}"
+            return None
+        return mapping.get("start_node")
+
+    def _source_is_empty(self, source_ref: str | None) -> bool:
+        """True only if the source ``table.column`` is known to be NULL in every row."""
+        if not self.count_source_values or not source_ref or "." not in source_ref:
+            return False
+        table, column = source_ref.rsplit(".", 1)
+        try:
+            return self.count_source_values(table, column) == 0
+        except Exception as e:
+            logger.debug("Could not count values of %s: %s", source_ref, e)
+            return False
 
     def _get_primary_type(self, type_list: list[dict[str, Any]]) -> str:
         """Get the primary type from a list of type definitions."""
@@ -532,7 +567,18 @@ class MemgraphDataValidator(BaseValidator):
 
             # Check for missing properties
             missing_props = set(expected_props.keys()) - set(actual_props.keys())
-            for prop in missing_props:
+            property_sources = expected_node.get("property_sources", {})
+            for prop in sorted(missing_props):
+                source_ref = property_sources.get(prop)
+                if self._source_is_empty(source_ref):
+                    self.add_issue(
+                        ValidationSeverity.INFO,
+                        ValidationCategory.SCHEMA_MISMATCH,
+                        f"No property '{prop}' on node {list(labels)}: {source_ref} is NULL in every row",
+                        expected=prop,
+                        actual=None,
+                    )
+                    continue
                 self.add_issue(
                     ValidationSeverity.CRITICAL,
                     ValidationCategory.SCHEMA_MISMATCH,
@@ -552,7 +598,17 @@ class MemgraphDataValidator(BaseValidator):
 
         # Check for missing relationship types
         missing_rels = set(expected_rels.keys()) - set(actual_rels.keys())
-        for rel_type in missing_rels:
+        for rel_type in sorted(missing_rels):
+            source_ref = expected_rels[rel_type].get("source_column")
+            if self._source_is_empty(source_ref):
+                self.add_issue(
+                    ValidationSeverity.INFO,
+                    ValidationCategory.SCHEMA_MISMATCH,
+                    f"No {rel_type} relationships: {source_ref} is NULL in every row",
+                    expected=rel_type,
+                    actual=None,
+                )
+                continue
             self.add_issue(
                 ValidationSeverity.CRITICAL,
                 ValidationCategory.SCHEMA_MISMATCH,
@@ -916,6 +972,7 @@ def validate_memgraph_data(
     memgraph_connection,
     expected_data_counts: dict[str, int] | None = None,
     detailed_report: bool = True,
+    count_source_values: Callable[[str, str], int | None] | None = None,
 ) -> ValidationResult:
     """
     Convenience function for post-migration Memgraph data validation.
@@ -925,11 +982,13 @@ def validate_memgraph_data(
         memgraph_connection: Connection to Memgraph database
         expected_data_counts: Optional expected node/relationship counts
         detailed_report: Whether to include detailed issue information
+        count_source_values: Optional ``(table, column) -> count`` of non-NULL
+            source values, used to tell an empty source column from a failed copy
 
     Returns:
         ValidationResult with comparison results
     """
-    validator = MemgraphDataValidator(memgraph_connection)
+    validator = MemgraphDataValidator(memgraph_connection, count_source_values=count_source_values)
     result = validator.validate_post_migration(expected_model, expected_data_counts)
 
     if detailed_report:
@@ -938,7 +997,10 @@ def validate_memgraph_data(
         logger.info("Validation Score: %d/100", validation_score)
 
         for issue in result.issues:
-            log_level = logging.ERROR if issue.severity == ValidationSeverity.CRITICAL else logging.WARNING
+            log_level = {
+                ValidationSeverity.CRITICAL: logging.ERROR,
+                ValidationSeverity.WARNING: logging.WARNING,
+            }.get(issue.severity, logging.INFO)
             logger.log(log_level, "%s: %s", issue.category, issue.message)
             if issue.recommendation:
                 logger.info("  Recommendation: %s", issue.recommendation)

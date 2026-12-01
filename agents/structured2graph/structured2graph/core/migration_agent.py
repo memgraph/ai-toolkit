@@ -536,6 +536,8 @@ class SQLToMemgraphAgent:
 
             if not database_analyzer.connect():
                 raise Exception("Failed to connect to source database")
+            # Kept open for post-migration validation; closed after the run.
+            self.database_analyzer = database_analyzer
 
             # Get basic database structure for HyGM
             db_structure = database_analyzer.get_database_structure()
@@ -1179,6 +1181,7 @@ MERGE (from)-[:{rel_name}]->(to);"""
                 memgraph_connection=self.memgraph_client,
                 expected_data_counts=expected_data_counts,
                 detailed_report=True,
+                count_source_values=(self.database_analyzer.count_non_null if self.database_analyzer else None),
             )
 
             # Store validation results in state

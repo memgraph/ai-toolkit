@@ -366,12 +366,93 @@ class LLMStrategy(BaseModelingStrategy):
                 )
                 constraints.append(graph_constraint)
 
+        nodes, relationships, indexes, constraints = self._drop_unknown_columns(
+            nodes, relationships, indexes, constraints
+        )
+
         return GraphModel(
             nodes=nodes,
             edges=relationships,
             node_indexes=indexes,
             node_constraints=constraints,
         )
+
+    def _source_columns(self) -> dict[str, set[str]]:
+        """Column names of every analysed table and view, by table name."""
+        structure = getattr(self, "_database_structure", None) or {}
+        columns: dict[str, set[str]] = {}
+        for group in ("entity_tables", "join_tables", "views"):
+            for table_name, table_info in (structure.get(group) or {}).items():
+                columns[table_name] = {
+                    col.get("field") for col in table_info.get("schema", []) if isinstance(col, dict)
+                }
+        return columns
+
+    @staticmethod
+    def _relationship_column_refs(mapping: dict[str, Any]) -> list[str]:
+        """Every ``table.column`` a relationship's copy query reads."""
+        refs = [mapping.get("start_node"), mapping.get("end_node")]
+        join_table = mapping.get("join_table")
+        if join_table:
+            refs += [
+                f"{join_table}.{mapping.get('join_from_column')}",
+                f"{join_table}.{mapping.get('join_to_column')}",
+                f"{mapping.get('from_table')}.{mapping.get('from_column')}",
+                f"{mapping.get('to_table')}.{mapping.get('to_column')}",
+            ]
+        from_pk = mapping.get("from_pk")
+        from_pk_table = mapping.get("from_table") or (mapping.get("start_node") or "").rpartition(".")[0]
+        if from_pk and from_pk_table:
+            refs.append(f"{from_pk_table}.{from_pk}")
+        return [ref for ref in refs if ref]
+
+    def _drop_unknown_columns(self, nodes, relationships, indexes, constraints):
+        """
+        Check the LLM's model against the analysed schema.
+
+        The LLM, or the fallbacks that fill in what it leaves out, can name a
+        column that doesn't exist (such as ``id``). A copy query on it fails, so
+        drop properties, relationships, indexes and constraints that use one,
+        and log each.
+        """
+        columns = self._source_columns()
+        if not columns:
+            return nodes, relationships, indexes, constraints
+
+        def exists(ref: str) -> bool:
+            table, _, column = ref.rpartition(".")
+            return column in columns.get(table, set())
+
+        dropped_props: dict[tuple[str, ...], set[str]] = {}
+        for node in nodes:
+            kept = []
+            for prop in node.properties:
+                field_path = prop.source.field if prop.source else ""
+                if field_path and not exists(field_path):
+                    logger.warning(
+                        "Dropping property %s of %s: %s isn't a column in the source", prop.key, node.labels, field_path
+                    )
+                    dropped_props.setdefault(tuple(node.labels), set()).add(prop.key)
+                    continue
+                kept.append(prop)
+            node.properties = kept
+
+        kept_relationships = []
+        for rel in relationships:
+            missing = [ref for ref in self._relationship_column_refs(rel.source.mapping or {}) if not exists(ref)]
+            if missing:
+                logger.warning(
+                    "Dropping relationship %s: %s isn't a column in the source", rel.edge_type, ", ".join(missing)
+                )
+                continue
+            kept_relationships.append(rel)
+
+        def uses_dropped(item) -> bool:
+            return bool(dropped_props.get(tuple(item.labels), set()) & set(item.properties))
+
+        kept_indexes = [index for index in indexes if not uses_dropped(index)]
+        kept_constraints = [constraint for constraint in constraints if not uses_dropped(constraint)]
+        return nodes, kept_relationships, kept_indexes, kept_constraints
 
     def _find_database_relationship(self, llm_rel) -> dict[str, Any]:
         """

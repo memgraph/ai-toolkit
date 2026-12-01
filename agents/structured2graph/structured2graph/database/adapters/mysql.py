@@ -232,6 +232,17 @@ class MySQLAnalyzer(DatabaseAnalyzer):
         cursor.close()
         return count
 
+    def count_non_null(self, table_name: str, column_name: str) -> int | None:
+        """Count the rows in which a column isn't NULL."""
+        if not self.connection:
+            raise ConnectionError("Not connected to database")
+
+        cursor = self.connection.cursor()
+        cursor.execute(f"SELECT COUNT(`{column_name}`) FROM `{table_name}`")
+        count = cast("_Row", cursor.fetchone())[0]
+        cursor.close()
+        return int(count)
+
     def is_view(self, table_name: str) -> bool:
         """Check if a table is actually a view."""
         if not self.connection:
