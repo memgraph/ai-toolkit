@@ -120,6 +120,15 @@ class DatabaseAnalyzer(ABC):
         """
         pass
 
+    def count_non_null(self, table_name: str, column_name: str) -> int | None:
+        """
+        Count the rows in which a column has a value (isn't NULL).
+
+        Returns None when the analyzer can't count, so callers treat the
+        column as having data.
+        """
+        return None
+
     @abstractmethod
     def is_view(self, table_name: str) -> bool:
         """
