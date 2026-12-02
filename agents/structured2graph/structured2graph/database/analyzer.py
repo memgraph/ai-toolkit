@@ -199,7 +199,7 @@ class DatabaseAnalyzer(ABC):
 
         return migration_config
 
-    def is_join_table(self, table_info: TableInfo) -> bool:
+    def is_join_table(self, table_info: TableInfo, referenced_tables: set[str] | None = None) -> bool:
         """
         Determine if a table is a join table (many-to-many).
 
@@ -208,6 +208,7 @@ class DatabaseAnalyzer(ABC):
 
         Args:
             table_info: TableInfo object
+            referenced_tables: Names of the tables other tables' foreign keys point to
 
         Returns:
             True if the table is a join table, False otherwise
@@ -220,10 +221,21 @@ class DatabaseAnalyzer(ABC):
         if len(table_info.foreign_keys) < 2:
             return False
 
+        # A join table becomes edges, and an edge can't be the target of a
+        # foreign key: rental.inventory_id needs Inventory nodes.
+        if referenced_tables and table_info.name in referenced_tables:
+            return False
+
+        # A table with its own key (inventory.inventory_id) is an entity, even
+        # when most of its columns are foreign keys. A join table's key is made
+        # of its foreign keys (film_actor: actor_id, film_id), or is a bare id.
+        fk_column_names = {fk.column_name for fk in table_info.foreign_keys}
+        if any(pk not in fk_column_names and pk.lower() != "id" for pk in table_info.primary_keys):
+            return False
+
         # Count non-FK columns (excluding common metadata / temporal columns
         # that often appear on join tables as relationship properties)
         non_fk_columns = []
-        fk_column_names = {fk.column_name for fk in table_info.foreign_keys}
         auxiliary_columns = {
             "id",
             "created_at",
@@ -253,12 +265,13 @@ class DatabaseAnalyzer(ABC):
         # - All columns are FKs or auxiliary columns
         return (len(table_info.foreign_keys) >= 2 and fk_ratio >= 0.5) or len(non_fk_columns) == 0
 
-    def determine_table_type(self, table_info: TableInfo) -> TableType:
+    def determine_table_type(self, table_info: TableInfo, referenced_tables: set[str] | None = None) -> TableType:
         """
         Determine the type of table.
 
         Args:
             table_info: TableInfo object
+            referenced_tables: Names of the tables other tables' foreign keys point to
 
         Returns:
             TableType enum value
@@ -267,7 +280,7 @@ class DatabaseAnalyzer(ABC):
         if self.is_view(table_info.name):
             return TableType.VIEW
 
-        if self.is_join_table(table_info):
+        if self.is_join_table(table_info, referenced_tables):
             return TableType.JOIN
         elif len(table_info.foreign_keys) == 0:
             return TableType.ENTITY  # Pure entity table with no references
@@ -322,25 +335,31 @@ class DatabaseAnalyzer(ABC):
                 indexes=table_indexes,
             )
 
-            # Determine table type
-            table_info.table_type = self.determine_table_type(table_info)
-
             tables[table_name] = table_info
             table_counts[table_name] = row_count
-
-            # Categorize tables
-            if table_info.table_type == TableType.VIEW:
-                view_tables[table_name] = table_info
-            elif table_info.table_type == TableType.JOIN:
-                join_tables[table_name] = table_info
-            else:
-                entity_tables[table_name] = table_info
 
             # Get sample data (limit to 3 rows for performance)
             try:
                 sample_data[table_name] = self.get_table_data(table_name, limit=3)
             except Exception:
                 sample_data[table_name] = []
+
+        # Determine table types once every table's foreign keys are known
+        referenced_tables = {
+            fk.referenced_table
+            for table_info in tables.values()
+            for fk in table_info.foreign_keys
+            if fk.referenced_table != table_info.name
+        }
+        for table_name, table_info in tables.items():
+            table_info.table_type = self.determine_table_type(table_info, referenced_tables)
+
+            if table_info.table_type == TableType.VIEW:
+                view_tables[table_name] = table_info
+            elif table_info.table_type == TableType.JOIN:
+                join_tables[table_name] = table_info
+            else:
+                entity_tables[table_name] = table_info
 
         # Second pass: create relationships
         for table_name, table_info in tables.items():
