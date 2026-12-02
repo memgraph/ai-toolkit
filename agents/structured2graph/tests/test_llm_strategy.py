@@ -7,7 +7,7 @@ from structured2graph.core.hygm.models.llm_models import (
     LLMGraphRelationship,
 )
 from structured2graph.core.hygm.strategies.llm import LLMStrategy
-from structured2graph.core.migration_agent import SQLToMemgraphAgent
+from structured2graph.core.migration_agent import MigrationState, SQLToMemgraphAgent
 from structured2graph.query_generation.cypher_generator import CypherGenerator
 
 
@@ -122,7 +122,9 @@ def test_schema_foreign_key_fallback_uses_referenced_column():
 
     graph_model = strategy._convert_llm_to_graph_model(_llm_model_with_hallucinated_columns())
 
-    assert graph_model.edges[0].source.mapping == {
+    relationship_source = graph_model.edges[0].source
+    assert relationship_source is not None
+    assert relationship_source.mapping == {
         "start_node": "films.actor_id",
         "end_node": "actors.actor_id",
         "edge_type": "ACTED_IN",
@@ -255,7 +257,7 @@ def test_repaired_model_generates_queries_without_hallucinated_id_column():
     agent = object.__new__(SQLToMemgraphAgent)
     agent.cypher_generator = CypherGenerator()
     agent._existing_meta_graph = None
-    state = {
+    state: MigrationState = {
         "source_db_config": {
             "host": "localhost",
             "port": 5432,
@@ -267,6 +269,16 @@ def test_repaired_model_generates_queries_without_hallucinated_id_column():
         },
         "database_structure": _database_structure(),
         "graph_model": graph_model,
+        "memgraph_config": None,
+        "migration_queries": [],
+        "current_step": "",
+        "errors": [],
+        "completed_tables": [],
+        "total_tables": 0,
+        "created_indexes": [],
+        "created_constraints": [],
+        "validation_report": {},
+        "existing_meta_graph": None,
     }
 
     result = agent._generate_cypher_queries(state)
