@@ -555,8 +555,8 @@ def test_a_node_types_extraction_profile_holds_its_identity():
     assert _node_of(cleared, "Org").profiles == {}
 
 
-def test_sql2graph_operations_have_a_counterpart():
-    """Each of sql2graph's model-level operations, said as hygm operations, on a sql2graph-shaped model."""
+def test_structured2graph_operations_have_a_counterpart():
+    """Each of structured2graph's model-level operations, said as hygm operations, on a structured2graph-shaped model."""
     model = HygmModel(
         node_types=(NodeType("Customer", properties=(Property("id", "integer"),)), NodeType("Order")),
         relation_types=(RelationType("PLACED", start_labels=("Customer",), end_labels=("Order",)),),

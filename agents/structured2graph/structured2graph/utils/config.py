@@ -66,7 +66,7 @@ class MigrationConfig:
             source_db_port=source_port,
             source_db_schema=source_schema,
             memgraph_url=os.getenv("MEMGRAPH_URL", "bolt://localhost:7687"),
-            memgraph_username=os.getenv("MEMGRAPH_USERNAME", ""),
+            memgraph_username=os.getenv("MEMGRAPH_USERNAME") or os.getenv("MEMGRAPH_USER", ""),
             memgraph_password=os.getenv("MEMGRAPH_PASSWORD", ""),
             memgraph_database=os.getenv("MEMGRAPH_DATABASE", "memgraph"),
             openai_api_key=os.getenv("OPENAI_API_KEY", ""),

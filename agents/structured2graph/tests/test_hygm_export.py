@@ -1,4 +1,4 @@
-"""Unit tests for the hygm model and mapping sql2graph writes beside its output."""
+"""Unit tests for the hygm model and mapping structured2graph writes beside its output."""
 
 import sys
 from pathlib import Path
@@ -460,8 +460,8 @@ def test_one_relationship_type_between_several_pairs_admits_each_and_says_what_i
     assert [(g.element, g.kind) for g in gaps] == [("relationship LINKED", "endpoint_pairs")]
 
 
-# A sample schema run end to end: sakila, the MySQL sample sql2graph's README
-# and defaults point at, through sql2graph's own analyzer and deterministic
+# A sample schema run end to end: sakila, the MySQL sample structured2graph's README
+# and defaults point at, through structured2graph's own analyzer and deterministic
 # strategy. Tables, columns and foreign keys are sakila's (views left out):
 # table -> (columns, primary key columns, foreign keys as (column, table, column)).
 _SAKILA: dict[str, tuple[str, tuple[str, ...], tuple[tuple[str, str, str], ...]]] = {
@@ -534,7 +534,7 @@ _SAKILA: dict[str, tuple[str, tuple[str, ...], tuple[tuple[str, str, str], ...]]
 
 
 class _SakilaAnalyzer(DatabaseAnalyzer):
-    """sql2graph's analyzer over sakila's catalog, held in memory instead of read from MySQL."""
+    """structured2graph's analyzer over sakila's catalog, held in memory instead of read from MySQL."""
 
     def _get_database_type(self):
         return "mysql"
@@ -589,8 +589,8 @@ def test_sakila_through_the_deterministic_strategy_validates(tmp_path):
     assert set(model.node_labels()) == {t.title() for t in structure["entity_tables"]}
     assert len(mapping.nodes) == len(graph_model.nodes)
     assert all(model.key_of(label) for label in model.node_labels())
-    # sql2graph's join-table heuristic makes store and inventory relationships,
-    # so the foreign keys onto them end at labels no node has: sql2graph's own
+    # structured2graph's join-table heuristic makes store and inventory relationships,
+    # so the foreign keys onto them end at labels no node has: structured2graph's own
     # model is inconsistent there, and the export says so rather than guessing.
     dropped = {g.element for g in gaps if g.kind == "undeclared_endpoint"}
     assert dropped == {
