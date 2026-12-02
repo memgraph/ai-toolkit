@@ -1,6 +1,6 @@
 [project]
 name = "structured2graph"
-version = "0.4.0"
+version = "0.5.0"
 description = "Turn a SQL database (MySQL, PostgreSQL) into a graph model in Memgraph, and optionally copy the data."
 readme = "README.md"
 license = "Apache-2.0"
