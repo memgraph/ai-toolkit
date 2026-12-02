@@ -1,0 +1,9 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "remove_individual",
+      "id": "e_book"
+    }
+  ]
+}

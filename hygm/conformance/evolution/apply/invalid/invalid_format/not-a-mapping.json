@@ -1,0 +1,6 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    "remove_node_type"
+  ]
+}

@@ -1,0 +1,5 @@
+entity_types:
+  - {label: Person, description: A person, identity: global}
+  - {label: City, description: A city}
+relation_types:
+  - {label: lives_in, description: The person lives in the city, start_labels: [Person], end_labels: [City]}

@@ -16,7 +16,7 @@ use crate::json::Json;
 use crate::profiles::{self, Level};
 use crate::types::{
     Conventions, Import, Individual, Model, Names, NodeType, Ontology, Profiles, Property, PropertyType,
-    RelationRestriction, RelationType,
+    RelationRestriction, RelationType, Settings,
 };
 use crate::validation::validate_model;
 
@@ -673,8 +673,8 @@ impl Reader<'_> {
             let settings = settings.as_object().expect("checked above");
             let keys: Vec<&str> = allowed.iter().map(|(key, _)| *key).collect();
             self.known(settings, &keys, &format!("{at} {name}"), "")?;
-            for (key, valid) in allowed {
-                if let Some(value) = settings.get(*key).filter(|v| !valid(v)) {
+            for (key, kind) in allowed {
+                if let Some(value) = settings.get(*key).filter(|v| !kind.accepts(v)) {
                     return Err(self.fail(
                         ErrorCode::InvalidProfileValue,
                         &format!("{at} {name}"),
@@ -838,4 +838,66 @@ fn without_default_identity(mut profiles: Profiles) -> Profiles {
         profiles.insert("extraction".to_string(), rest);
     }
     profiles
+}
+
+/// Reads one entry of a model file on its own, as strictly as in a file: what an operation embeds.
+fn entry_reader(source: &str) -> Reader<'static> {
+    Reader { where_from: source.to_string(), resolver: None, known_types: None }
+}
+
+/// A node type from a version-2 `node_types` entry.
+pub(crate) fn node_type_from_value(raw: &Value, source: &str) -> Result<NodeType, ModelError> {
+    entry_reader(source).node(raw, "")
+}
+
+/// A relation type from a version-2 `relation_types` entry.
+pub(crate) fn relation_type_from_value(raw: &Value, source: &str) -> Result<RelationType, ModelError> {
+    entry_reader(source).relation(raw, "", V2_RELATION)
+}
+
+/// A property from a version-2 `properties` entry.
+pub(crate) fn property_from_value(raw: &Value, source: &str) -> Result<Property, ModelError> {
+    entry_reader(source).property(raw, "", None)
+}
+
+/// An `ontology` block.
+pub(crate) fn ontology_from_value(raw: &Value, source: &str) -> Result<Ontology, ModelError> {
+    entry_reader(source).ontology(raw)
+}
+
+/// A `relation_restrictions` entry.
+pub(crate) fn restriction_from_value(raw: &Value, source: &str) -> Result<RelationRestriction, ModelError> {
+    entry_reader(source).restriction(raw, "")
+}
+
+/// An `individuals` entry.
+pub(crate) fn individual_from_value(raw: &Value, source: &str) -> Result<Individual, ModelError> {
+    entry_reader(source).individual(raw, "")
+}
+
+/// An `imports` list, each path resolved by `resolver`; with none, a non-empty list is `unknown_model`.
+pub(crate) fn imports_from_value(
+    raw: &Value,
+    source: &str,
+    resolver: Option<&mut dyn ImportResolver>,
+) -> Result<Vec<Import>, ModelError> {
+    let mut reader = Reader { where_from: source.to_string(), resolver, known_types: None };
+    let wrapped = Object::from_iter([("imports".to_string(), raw.clone())]);
+    let paths = reader.imports(&wrapped)?;
+    reader.resolve(paths)
+}
+
+/// Check one profile's settings at `level` as a model file's are; `None` checks only the profile's name.
+pub(crate) fn check_profile(
+    profile: &str,
+    settings: Option<&Settings>,
+    level: Level,
+    source: &str,
+) -> Result<(), ModelError> {
+    let settings: Value = match settings {
+        Some(settings) => Value::Object(settings.iter().map(|(k, v)| (k.clone(), v.0.clone())).collect()),
+        None => Value::Object(Object::new()),
+    };
+    let wrapped = Value::Object(Object::from_iter([(profile.to_string(), settings)]));
+    entry_reader(source).profiles(Some(&wrapped), "profiles", level).map(|_| ())
 }

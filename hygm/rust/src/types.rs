@@ -119,7 +119,7 @@ fn is_language_tag(tag: &str) -> bool {
         && parts.all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-fn check_names(names: &Names, what: &str) -> Result<(), ModelError> {
+pub(crate) fn check_names(names: &Names, what: &str) -> Result<(), ModelError> {
     match names.iter().find(|(tag, _)| !is_language_tag(tag)) {
         None => Ok(()),
         Some((tag, name)) => Err(ModelError::new(

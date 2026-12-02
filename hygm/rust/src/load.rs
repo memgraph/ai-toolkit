@@ -45,6 +45,32 @@ impl Loader {
     }
 }
 
+/// Resolves `imports` paths written in the model file at `path`, as [`load_model`] does.
+///
+/// For a model or an operation held as data whose paths are relative to a
+/// file, such as a model read back after writing it, or a `set_imports`
+/// operation stored beside its model. A path that names no file is
+/// `unknown_model`, a cycle back to `path` is `import_cycle`, and each file
+/// is read once per resolver.
+pub struct FileImports {
+    loader: Loader,
+    path: PathBuf,
+}
+
+impl FileImports {
+    /// A resolver for the imports of the model file at `path`; the file itself needn't exist.
+    pub fn new(path: impl AsRef<Path>) -> Self {
+        FileImports { loader: Loader::default(), path: path.as_ref().to_path_buf() }
+    }
+}
+
+impl ImportResolver for FileImports {
+    fn resolve(&mut self, relative: &str) -> Result<Arc<Model>, ModelError> {
+        let importing = [canonical(&self.path)];
+        FileResolver { loader: &mut self.loader, path: &self.path, importing: &importing }.resolve(relative)
+    }
+}
+
 /// Resolves one file's imports against its own directory.
 struct FileResolver<'a> {
     loader: &'a mut Loader,

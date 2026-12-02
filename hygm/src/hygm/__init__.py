@@ -44,7 +44,7 @@ from .evolution import (
     operation_from_mapping,
     operation_to_mapping,
 )
-from .format import ImportResolver, model_schema, needs_version_2
+from .format import ImportResolver, model_schema, model_to_json, needs_version_2
 from .identifiers import CYPHER_IDENTIFIER_PATTERN, is_valid_identifier, require_valid_identifier
 from .lint import LINT_CODES, Finding, lint_model
 from .mapping import (
@@ -248,6 +248,7 @@ __all__ = [
     "model_from_mapping",
     "model_from_owl",
     "model_schema",
+    "model_to_json",
     "model_to_mapping",
     "model_to_owl",
     "needs_version_2",

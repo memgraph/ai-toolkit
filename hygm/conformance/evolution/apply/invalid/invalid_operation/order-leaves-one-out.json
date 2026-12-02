@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "placed",
+        "placed_by",
+        "contains"
+      ]
+    }
+  ]
+}

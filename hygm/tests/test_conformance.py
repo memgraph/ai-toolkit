@@ -6,9 +6,10 @@ import jsonschema
 import pytest
 import yaml
 
-from hygm import ManualStrategy, ModelError, model_from_mapping, model_schema, model_to_mapping
+from hygm import ManualStrategy, ModelError, model_from_mapping, model_schema, model_to_json, model_to_mapping
 
 FIXTURES = Path(__file__).parent.parent / "conformance" / "model"
+WRITTEN = FIXTURES.parent / "written"
 VALID = sorted((FIXTURES / "valid").iterdir())
 INVALID = sorted((FIXTURES / "invalid").glob("*/*"))
 
@@ -39,6 +40,17 @@ def test_a_valid_fixture_loads_and_round_trips(path):
     written = model_to_mapping(model)
 
     assert model_from_mapping(written, "round trip", resolver=ManualStrategy().resolver(path)) == model
+
+
+@pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)
+def test_a_valid_fixture_is_written_byte_for_byte_as_its_written_form(path):
+    model = ManualStrategy().create_model(path)
+
+    assert model_to_json(model) == (WRITTEN / f"{path.stem}.json").read_text(encoding="utf-8")
+
+
+def test_every_written_form_has_its_valid_fixture():
+    assert {p.stem for p in WRITTEN.iterdir()} == {p.stem for p in VALID}
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.name)

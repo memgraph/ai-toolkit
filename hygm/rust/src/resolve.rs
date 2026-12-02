@@ -62,11 +62,11 @@ pub fn resolved_to_json(model: &Model) -> Result<String, ModelError> {
     Ok(to_python_json(&resolve_model(model)?) + "\n")
 }
 
-fn strings(items: &[String]) -> Value {
+pub(crate) fn strings(items: &[String]) -> Value {
     items.iter().map(|s| Value::from(s.as_str())).collect()
 }
 
-fn names(out: &mut Map<String, Value>, synonyms: &[String], names: &Names) {
+pub(crate) fn names(out: &mut Map<String, Value>, synonyms: &[String], names: &Names) {
     if !synonyms.is_empty() {
         out.insert("synonyms".into(), strings(synonyms));
     }
@@ -75,7 +75,7 @@ fn names(out: &mut Map<String, Value>, synonyms: &[String], names: &Names) {
     }
 }
 
-fn profiles(profiles: &Profiles) -> Value {
+pub(crate) fn profiles(profiles: &Profiles) -> Value {
     profiles
         .iter()
         .map(|(name, settings)| {
@@ -84,7 +84,7 @@ fn profiles(profiles: &Profiles) -> Value {
         .collect()
 }
 
-fn ontology_value(ontology: &Ontology) -> Value {
+pub(crate) fn ontology_value(ontology: &Ontology) -> Value {
     let mut out = Map::new();
     for (key, value) in [
         ("name", &ontology.name),
@@ -130,7 +130,7 @@ fn ontology_value(ontology: &Ontology) -> Value {
     Value::Object(out)
 }
 
-fn individual(individual: &Individual) -> Value {
+pub(crate) fn individual(individual: &Individual) -> Value {
     let mut out = Map::new();
     out.insert("id".into(), individual.id.as_str().into());
     out.insert("type".into(), individual.r#type.as_str().into());

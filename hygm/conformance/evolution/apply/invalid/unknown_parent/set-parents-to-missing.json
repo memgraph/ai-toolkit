@@ -1,0 +1,12 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_parents",
+      "label": "Supplier",
+      "parents": [
+        "Company"
+      ]
+    }
+  ]
+}

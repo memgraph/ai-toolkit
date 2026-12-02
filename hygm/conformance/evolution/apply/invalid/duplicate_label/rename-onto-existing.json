@@ -1,0 +1,10 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_relation_type",
+      "label": "contains",
+      "to": "placed"
+    }
+  ]
+}

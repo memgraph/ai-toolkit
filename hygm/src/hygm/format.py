@@ -158,6 +158,20 @@ def model_to_mapping(model: HygmModel, *, version_1_profiles: Version1Profiles |
     return _v2_mapping(model) if needs_version_2(model, version_1_profiles) else _v1_mapping(model)
 
 
+def model_to_json(model: HygmModel, *, version_1_profiles: Version1Profiles | None = None) -> str:
+    """`model` as a JSON model file: model_to_mapping() as two-space indented JSON with a final newline.
+
+    Key and list order are fixed, so every implementation of the contract
+    writes the same bytes for the same model (conformance/written/).
+
+    Raises:
+        ModelError: as model_to_mapping().
+    """
+    return (
+        json.dumps(model_to_mapping(model, version_1_profiles=version_1_profiles), indent=2, ensure_ascii=False) + "\n"
+    )
+
+
 def model_schema(version: int) -> dict[str, Any]:
     """The JSON Schema for a format `version`, as shipped in the package.
 

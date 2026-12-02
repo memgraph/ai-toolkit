@@ -885,10 +885,11 @@ and `naming_number` read a label's last word by simple plural rules.
 
 The `hygm` command line wraps the layers for files: `hygm validate <file>`,
 `hygm lint <file>`, `hygm convert <in> <out>` (model file or OWL, by suffix),
-`hygm diff <a> <b>` (the operations, as JSON) and `hygm resolve <model>
-[-o <out>] [--check]` (the resolved form, 4.18). It exits 1 only when a
-model fails validation or `--check` finds a stale resolved file; lint
-findings never fail it.
+`hygm diff <a> <b>` (the operations, as JSON), `hygm apply <model>
+<operations.json> [-o <out>]` (the model they make, section 11) and
+`hygm resolve <model> [-o <out>] [--check]` (the resolved form, 4.18). It
+exits 1 only when a model fails validation, an operation doesn't apply, or
+`--check` finds a stale resolved file; lint findings never fail it.
 
 ## 10. OWL import and export
 

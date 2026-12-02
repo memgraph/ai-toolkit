@@ -1,0 +1,15 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "add_individual",
+      "individual": {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "X"
+        }
+      }
+    }
+  ]
+}

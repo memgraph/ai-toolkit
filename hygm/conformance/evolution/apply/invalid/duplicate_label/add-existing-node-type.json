@@ -1,0 +1,12 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Order",
+        "description": "Again"
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_profile",
+      "profile": "x_a",
+      "settings": {},
+      "kind": "node"
+    }
+  ]
+}

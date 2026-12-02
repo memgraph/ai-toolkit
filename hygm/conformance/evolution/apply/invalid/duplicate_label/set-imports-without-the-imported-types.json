@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_imports",
+      "imports": [
+        {
+          "path": "base.model.yaml"
+        }
+      ]
+    }
+  ]
+}

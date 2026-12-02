@@ -1,0 +1,11 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "remove_property",
+      "kind": "node",
+      "label": "Order",
+      "name": "order_id"
+    }
+  ]
+}

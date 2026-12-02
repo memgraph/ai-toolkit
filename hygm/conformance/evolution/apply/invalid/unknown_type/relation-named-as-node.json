@@ -1,0 +1,10 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_key",
+      "label": "placed",
+      "key": []
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "imports": [
+    {
+      "path": "../imports/food.model.yaml"
+    }
+  ],
+  "node_types": []
+}

@@ -1,0 +1,80 @@
+{
+  "version": 2,
+  "node_types": [
+    {
+      "label": "Wine",
+      "description": "A wine",
+      "properties": [
+        {
+          "name": "name",
+          "required": true
+        },
+        {
+          "name": "grapes",
+          "required": true,
+          "max_count": null,
+          "values": [
+            "merlot",
+            "cabernet",
+            "pinot_noir",
+            "chardonnay"
+          ],
+          "default": [
+            "merlot"
+          ]
+        },
+        {
+          "name": "awards",
+          "description": "At most five medals",
+          "max_count": 5
+        },
+        {
+          "name": "alcohol",
+          "type": "decimal",
+          "default": 13.5,
+          "minimum": 5,
+          "maximum": 22.5,
+          "unit": "%"
+        },
+        {
+          "name": "vintage",
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 2100
+        },
+        {
+          "name": "bottled_on",
+          "type": "date",
+          "default": "2020-06-30",
+          "minimum": "1900-01-01"
+        },
+        {
+          "name": "tasted_at",
+          "type": "datetime",
+          "maximum": "2100-01-01T00:00:00Z"
+        },
+        {
+          "name": "volume",
+          "type": "integer",
+          "value": 750,
+          "unit": "ml"
+        },
+        {
+          "name": "organic",
+          "type": "boolean",
+          "default": false
+        },
+        {
+          "name": "notes",
+          "type": "json",
+          "default": {
+            "nose": [
+              "cherry",
+              "oak"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

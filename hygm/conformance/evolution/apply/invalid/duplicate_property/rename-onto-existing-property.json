@@ -1,0 +1,12 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_property",
+      "kind": "node",
+      "label": "Customer",
+      "name": "tier",
+      "to": "email"
+    }
+  ]
+}

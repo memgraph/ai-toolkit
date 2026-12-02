@@ -1,0 +1,11 @@
+version: 2
+node_types:
+  - label: Thing
+    description: Anything the catalog lists
+    properties:
+      - {name: title, required: true}
+relation_types:
+  - label: related_to
+    description: Two things are related
+    start_labels: [Thing]
+    end_labels: [Thing]
