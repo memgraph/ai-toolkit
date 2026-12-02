@@ -289,8 +289,9 @@ jobs:
           docker run -d -p 7687:7687 --name memgraph --add-host=host.docker.internal:host-gateway \
             -e MEMGRAPH_ENTERPRISE_LICENSE -e MEMGRAPH_ORGANIZATION_NAME \
             memgraph/memgraph-mage:latest --schema-info-enabled=true --telemetry-enabled=false
+          # The published port opens before Memgraph listens, so wait for a query to answer.
           for _ in $(seq 1 30); do
-            if (echo > /dev/tcp/localhost/7687) 2>/dev/null; then exit 0; fi
+            if echo "RETURN 1;" | docker exec -i memgraph mgconsole --host 127.0.0.1 --port 7687 >/dev/null 2>&1; then exit 0; fi
             sleep 2
           done
           docker logs memgraph || true
