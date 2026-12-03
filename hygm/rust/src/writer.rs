@@ -25,7 +25,7 @@ use crate::types::{
 /// # Errors
 /// `duplicate_label` or `duplicate_individual` when the model changes or
 /// drops a type or individual one of its imports declares, which the
-/// importing file can't express (4.12).
+/// importing file can't express, or two imports declare one differently (4.12).
 pub fn model_to_value(model: &Model) -> Result<Value, ModelError> {
     if needs_version_2(model) {
         v2(model)
@@ -45,7 +45,8 @@ pub fn model_to_json(model: &Model) -> Result<String, ModelError> {
 /// Refuse `model` unless every type and individual its imports declare is in it, unchanged (4.12).
 ///
 /// # Errors
-/// `duplicate_label` or `duplicate_individual`, naming what changed or is missing.
+/// `duplicate_label` or `duplicate_individual`, naming what changed or is
+/// missing, or what two imports declare differently.
 pub fn check_imports(model: &Model) -> Result<(), ModelError> {
     own_declarations(model).map(|_| ())
 }
@@ -174,7 +175,12 @@ fn own<'m, T: PartialEq>(
     }
     let mut imported: IndexMap<&String, &T> = IndexMap::new();
     for declared in model.imports.iter().flat_map(|i| items(&i.model)) {
-        imported.entry(name(declared)).or_insert(declared);
+        if *imported.entry(name(declared)).or_insert(declared) != declared {
+            return Err(ModelError::new(
+                code,
+                format!("The model: {noun} {:?} is declared differently by two imports", name(declared)),
+            ));
+        }
     }
     // The last declaration of a name, as a mapping built from the list keeps it.
     let declared = |wanted: &String| items(model).iter().rev().find(|d| name(d) == wanted);
@@ -188,6 +194,43 @@ fn own<'m, T: PartialEq>(
         ));
     }
     Ok(items(model).iter().filter(|d| !imported.contains_key(name(d))).collect())
+}
+
+/// Refuses `model` unless what its imports declare comes first, in import order, as a model file reads it (4.12).
+///
+/// Run after [`check_imports`], so every imported declaration is in `model`.
+///
+/// # Errors
+/// `invalid_operation`, naming the order a model file would give.
+pub(crate) fn check_import_order(model: &Model) -> Result<(), ModelError> {
+    imported_first(model, |m| &m.node_types, |t| &t.label, "node type")?;
+    imported_first(model, |m| &m.relation_types, |r| &r.label, "relation type")?;
+    imported_first(model, |m| &m.individuals, |i| &i.id, "individual")
+}
+
+fn imported_first<T>(
+    model: &Model,
+    items: impl Fn(&Model) -> &Vec<T>,
+    name: impl Fn(&T) -> &String,
+    noun: &str,
+) -> Result<(), ModelError> {
+    let mut imported: Vec<&String> = Vec::new();
+    for declared in model.imports.iter().flat_map(|i| items(&i.model)) {
+        if !imported.contains(&name(declared)) {
+            imported.push(name(declared));
+        }
+    }
+    let names: Vec<&String> = items(model).iter().map(&name).collect();
+    if names.get(..imported.len()) == Some(imported.as_slice()) {
+        return Ok(());
+    }
+    Err(ModelError::new(
+        ErrorCode::InvalidOperation,
+        format!(
+            "A model file lists imported {noun}s first, in import order {imported:?}, so it can't keep the order \
+             {names:?}"
+        ),
+    ))
 }
 
 /// An `imports` list: each import's path, as the importing file names it.

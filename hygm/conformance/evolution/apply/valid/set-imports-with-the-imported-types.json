@@ -52,6 +52,27 @@
           "title": "Gift card"
         }
       }
+    },
+    {
+      "op": "order_node_types",
+      "labels": [
+        "Thing",
+        "Party",
+        "Customer",
+        "Supplier",
+        "Order",
+        "Product"
+      ]
+    },
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "related_to",
+        "placed",
+        "placed_by",
+        "contains",
+        "supplies"
+      ]
     }
   ],
   "expected": {

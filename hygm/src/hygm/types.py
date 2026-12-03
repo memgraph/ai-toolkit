@@ -52,11 +52,15 @@ def _tuple_of_labels(owner: object, attribute: str, what: str) -> None:
     object.__setattr__(owner, attribute, tuple(value))
 
 
+# The largest count a model holds: an unsigned 64-bit integer, so every implementation reads the same models.
+MAX_COUNT = 2**64 - 1
+
+
 def _count(owner: object, key: str, what: str, *, nullable: bool) -> None:
     count = getattr(owner, key)
     if count is None and nullable:
         return
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+    if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_COUNT:
         raise ModelError("invalid_format", f"{what}: {key} must be a whole number, got {count!r}")
 
 

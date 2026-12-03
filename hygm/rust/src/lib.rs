@@ -39,7 +39,7 @@ mod writer;
 
 pub use error::{ErrorCode, ModelError};
 pub use evolution::{
-    apply, apply_unvalidated, diff, operation_from_value, operation_to_value, Kind, Operation, ProfileKind, OPERATIONS,
+    apply, apply_unvalidated, diff, operation_from_value, operation_to_value, Kind, OpName, Operation, ProfileKind,
 };
 pub use facets::is_multi_valued;
 pub use json::{parse_yaml, py_eq, to_python_json, Json};

@@ -11,4 +11,4 @@ mod operations;
 
 pub use apply::{apply, apply_unvalidated};
 pub use diff::diff;
-pub use operations::{operation_from_value, operation_to_value, Kind, Operation, ProfileKind, OPERATIONS};
+pub use operations::{operation_from_value, operation_to_value, Kind, OpName, Operation, ProfileKind};

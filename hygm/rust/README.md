@@ -24,7 +24,7 @@ let written = hygm::model_to_json(&changed)?;       // byte for byte `hygm conve
 | `validate_model(&model)` | The hard gate (contract, section 9): every issue, each with its contract code. |
 | `resolve_model(&model)`, `resolved_to_json(&model)` | The resolved form (contract, 4.18). |
 | `model_to_value(&model)`, `model_to_json(&model)` | The model file again, version 1 when it still fits, else version 2 with defaults left out; an importing model writes its `imports` paths and its own types. |
-| `Operation`, `operation_from_value(...)`, `operation_to_value(&op)` | The evolution operations (contract, section 11) and their JSON form, every `op` the Python package defines. |
+| `Operation`, `OpName`, `operation_from_value(...)`, `operation_to_value(&op)` | The evolution operations (contract, section 11) and their JSON form, every `op` the Python package defines; `OpName::ALL` lists them. |
 | `apply(&model, &ops)`, `apply_unvalidated(...)` | The model the operations make; only the result is validated. |
 | `diff(&a, &b)` | The operations that turn `a` into `b`. |
 | `FileImports::new(path)` | An `ImportResolver` for paths relative to a model file, as `load_model` resolves them: for a `set_imports` operation, or a model read back after writing. |

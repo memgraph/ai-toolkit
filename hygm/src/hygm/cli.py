@@ -9,8 +9,10 @@ a usage problem (a missing file, an unknown suffix to write) exits 2.
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -21,7 +23,7 @@ from .format import model_to_json
 from .lint import lint_model
 from .resolved import resolved_to_json
 from .strategies import DEFAULT_BASE, ManualStrategy, OwlImportStrategy, model_to_mapping, model_to_owl
-from .types import HygmModel
+from .types import HygmModel, Import
 
 _MODEL_FILES = (".yaml", ".yml", ".json")
 
@@ -118,7 +120,7 @@ def _lint(args: argparse.Namespace) -> int:
 
 
 def _convert(args: argparse.Namespace) -> int:
-    model, suffix = _load(args.input), args.output.suffix
+    model, suffix = _rebased(_load(args.input), args.input, args.output), args.output.suffix
     if suffix in (".yaml", ".yml"):
         text = yaml.safe_dump(model_to_mapping(model), sort_keys=False, allow_unicode=True)
     elif suffix == ".json":
@@ -153,7 +155,7 @@ def _apply(args: argparse.Namespace) -> int:
     # `set_imports` paths are relative to the model file, as its own `imports` are.
     resolver = ManualStrategy().resolver(args.model)
     operations = [operation_from_mapping(op, f"{args.operations}[{i}]", resolver) for i, op in enumerate(raw)]
-    changed = apply(model, operations)
+    changed = _rebased(apply(model, operations), args.model, args.output)
     if args.output is None or args.output.suffix == ".json":
         text = model_to_json(changed)
     elif args.output.suffix in (".yaml", ".yml"):
@@ -165,6 +167,27 @@ def _apply(args: argparse.Namespace) -> int:
     else:
         args.output.write_text(text, encoding="utf-8")
     return 0
+
+
+def _rebased(model: HygmModel, source: Path, output: Path | None) -> HygmModel:
+    """`model`, read from `source`, with each relative import path naming the same file from `output`'s directory.
+
+    An import path is relative to the file that names it (4.12), so a model
+    written to another directory would otherwise import whatever sits beside
+    the new file. Written to stdout, the paths stay relative to `source`.
+    """
+    if output is None or not model.imports:
+        return model
+    here, there = source.resolve().parent, output.resolve().parent
+    if here == there:
+        return model
+
+    def rebased(item: Import) -> Import:
+        if Path(item.path).is_absolute():
+            return item
+        return replace(item, path=Path(os.path.relpath(here / item.path, there)).as_posix())
+
+    return replace(model, imports=tuple(rebased(i) for i in model.imports))
 
 
 def _resolve(args: argparse.Namespace) -> int:

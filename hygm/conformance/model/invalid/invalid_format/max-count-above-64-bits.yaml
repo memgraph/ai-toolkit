@@ -1,0 +1,3 @@
+version: 2
+node_types:
+  - {label: Wine, description: a wine, properties: [{name: grapes, max_count: 18446744073709551616}]}

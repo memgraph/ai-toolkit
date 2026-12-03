@@ -365,121 +365,213 @@ pub enum Operation {
     },
 }
 
-/// Every `op` the JSON form knows, in the contract's order.
-pub const OPERATIONS: [&str; 35] = [
-    "add_node_type",
-    "remove_node_type",
-    "rename_node_type",
-    "merge_node_types",
-    "add_relation_type",
-    "remove_relation_type",
-    "rename_relation_type",
-    "merge_relation_types",
-    "add_property",
-    "remove_property",
-    "rename_property",
-    "set_property",
-    "set_description",
-    "set_iri",
-    "set_parents",
-    "set_key",
-    "set_endpoints",
-    "set_profile",
-    "order_node_types",
-    "order_relation_types",
-    "order_properties",
-    "set_ontology",
-    "set_imports",
-    "set_abstract",
-    "set_disjoint_with",
-    "set_synonyms",
-    "set_names",
-    "set_relation_restrictions",
-    "set_relation_counts",
-    "set_inverse",
-    "set_symmetric",
-    "add_individual",
-    "remove_individual",
-    "set_individual",
-    "order_individuals",
-];
+/// An operation's name: the JSON form's `op`, parsed once, so every lookup by name is an exhaustive match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OpName {
+    AddNodeType,
+    RemoveNodeType,
+    RenameNodeType,
+    MergeNodeTypes,
+    AddRelationType,
+    RemoveRelationType,
+    RenameRelationType,
+    MergeRelationTypes,
+    AddProperty,
+    RemoveProperty,
+    RenameProperty,
+    SetProperty,
+    SetDescription,
+    SetIri,
+    SetParents,
+    SetKey,
+    SetEndpoints,
+    SetProfile,
+    OrderNodeTypes,
+    OrderRelationTypes,
+    OrderProperties,
+    SetOntology,
+    SetImports,
+    SetAbstract,
+    SetDisjointWith,
+    SetSynonyms,
+    SetNames,
+    SetRelationRestrictions,
+    SetRelationCounts,
+    SetInverse,
+    SetSymmetric,
+    AddIndividual,
+    RemoveIndividual,
+    SetIndividual,
+    OrderIndividuals,
+}
 
-/// Each operation's fields in the JSON form, in order; a field after `|` has a default and may be left out.
-fn fields(op: &str) -> &'static [&'static str] {
-    match op {
-        "add_node_type" => &["node_type"],
-        "remove_node_type" | "remove_relation_type" => &["label"],
-        "rename_node_type" | "rename_relation_type" => &["label", "to"],
-        "merge_node_types" | "merge_relation_types" => &["label", "into"],
-        "add_relation_type" => &["relation_type"],
-        "add_property" | "set_property" => &["kind", "label", "property"],
-        "remove_property" => &["kind", "label", "name"],
-        "rename_property" => &["kind", "label", "name", "to"],
-        "set_description" => &["kind", "label", "description"],
-        "set_iri" => &["kind", "label", "iri"],
-        "set_parents" => &["label", "parents"],
-        "set_key" => &["label", "key"],
-        "set_endpoints" => &["label", "start_labels", "end_labels"],
-        "set_profile" => &["profile", "settings", "|kind", "|label", "|property_name"],
-        "order_node_types" | "order_relation_types" => &["labels"],
-        "order_properties" => &["kind", "label", "names"],
-        "set_ontology" => &["ontology"],
-        "set_imports" => &["imports"],
-        "set_abstract" => &["label", "abstract"],
-        "set_disjoint_with" => &["label", "disjoint_with"],
-        "set_synonyms" => &["kind", "label", "synonyms"],
-        "set_names" => &["kind", "label", "names"],
-        "set_relation_restrictions" => &["label", "relation_restrictions"],
-        "set_relation_counts" => &["label", "min_count", "max_count"],
-        "set_inverse" => &["label", "inverse_of"],
-        "set_symmetric" => &["label", "symmetric"],
-        "add_individual" | "set_individual" => &["individual"],
-        "remove_individual" => &["id"],
-        "order_individuals" => &["ids"],
-        _ => &[],
+impl OpName {
+    /// Every operation, in the contract's order.
+    pub const ALL: [OpName; 35] = [
+        OpName::AddNodeType,
+        OpName::RemoveNodeType,
+        OpName::RenameNodeType,
+        OpName::MergeNodeTypes,
+        OpName::AddRelationType,
+        OpName::RemoveRelationType,
+        OpName::RenameRelationType,
+        OpName::MergeRelationTypes,
+        OpName::AddProperty,
+        OpName::RemoveProperty,
+        OpName::RenameProperty,
+        OpName::SetProperty,
+        OpName::SetDescription,
+        OpName::SetIri,
+        OpName::SetParents,
+        OpName::SetKey,
+        OpName::SetEndpoints,
+        OpName::SetProfile,
+        OpName::OrderNodeTypes,
+        OpName::OrderRelationTypes,
+        OpName::OrderProperties,
+        OpName::SetOntology,
+        OpName::SetImports,
+        OpName::SetAbstract,
+        OpName::SetDisjointWith,
+        OpName::SetSynonyms,
+        OpName::SetNames,
+        OpName::SetRelationRestrictions,
+        OpName::SetRelationCounts,
+        OpName::SetInverse,
+        OpName::SetSymmetric,
+        OpName::AddIndividual,
+        OpName::RemoveIndividual,
+        OpName::SetIndividual,
+        OpName::OrderIndividuals,
+    ];
+
+    /// The name as the JSON form's `op` gives it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            OpName::AddNodeType => "add_node_type",
+            OpName::RemoveNodeType => "remove_node_type",
+            OpName::RenameNodeType => "rename_node_type",
+            OpName::MergeNodeTypes => "merge_node_types",
+            OpName::AddRelationType => "add_relation_type",
+            OpName::RemoveRelationType => "remove_relation_type",
+            OpName::RenameRelationType => "rename_relation_type",
+            OpName::MergeRelationTypes => "merge_relation_types",
+            OpName::AddProperty => "add_property",
+            OpName::RemoveProperty => "remove_property",
+            OpName::RenameProperty => "rename_property",
+            OpName::SetProperty => "set_property",
+            OpName::SetDescription => "set_description",
+            OpName::SetIri => "set_iri",
+            OpName::SetParents => "set_parents",
+            OpName::SetKey => "set_key",
+            OpName::SetEndpoints => "set_endpoints",
+            OpName::SetProfile => "set_profile",
+            OpName::OrderNodeTypes => "order_node_types",
+            OpName::OrderRelationTypes => "order_relation_types",
+            OpName::OrderProperties => "order_properties",
+            OpName::SetOntology => "set_ontology",
+            OpName::SetImports => "set_imports",
+            OpName::SetAbstract => "set_abstract",
+            OpName::SetDisjointWith => "set_disjoint_with",
+            OpName::SetSynonyms => "set_synonyms",
+            OpName::SetNames => "set_names",
+            OpName::SetRelationRestrictions => "set_relation_restrictions",
+            OpName::SetRelationCounts => "set_relation_counts",
+            OpName::SetInverse => "set_inverse",
+            OpName::SetSymmetric => "set_symmetric",
+            OpName::AddIndividual => "add_individual",
+            OpName::RemoveIndividual => "remove_individual",
+            OpName::SetIndividual => "set_individual",
+            OpName::OrderIndividuals => "order_individuals",
+        }
+    }
+
+    /// The operation an `op` names, or None for one hygm doesn't define.
+    pub fn parse(op: &str) -> Option<OpName> {
+        Self::ALL.into_iter().find(|name| name.as_str() == op)
+    }
+
+    /// The operation's fields in the JSON form, in order; a field after `|` has a default and may be left out.
+    fn fields(self) -> &'static [&'static str] {
+        match self {
+            OpName::AddNodeType => &["node_type"],
+            OpName::RemoveNodeType | OpName::RemoveRelationType => &["label"],
+            OpName::RenameNodeType | OpName::RenameRelationType => &["label", "to"],
+            OpName::MergeNodeTypes | OpName::MergeRelationTypes => &["label", "into"],
+            OpName::AddRelationType => &["relation_type"],
+            OpName::AddProperty | OpName::SetProperty => &["kind", "label", "property"],
+            OpName::RemoveProperty => &["kind", "label", "name"],
+            OpName::RenameProperty => &["kind", "label", "name", "to"],
+            OpName::SetDescription => &["kind", "label", "description"],
+            OpName::SetIri => &["kind", "label", "iri"],
+            OpName::SetParents => &["label", "parents"],
+            OpName::SetKey => &["label", "key"],
+            OpName::SetEndpoints => &["label", "start_labels", "end_labels"],
+            OpName::SetProfile => &["profile", "settings", "|kind", "|label", "|property_name"],
+            OpName::OrderNodeTypes | OpName::OrderRelationTypes => &["labels"],
+            OpName::OrderProperties => &["kind", "label", "names"],
+            OpName::SetOntology => &["ontology"],
+            OpName::SetImports => &["imports"],
+            OpName::SetAbstract => &["label", "abstract"],
+            OpName::SetDisjointWith => &["label", "disjoint_with"],
+            OpName::SetSynonyms => &["kind", "label", "synonyms"],
+            OpName::SetNames => &["kind", "label", "names"],
+            OpName::SetRelationRestrictions => &["label", "relation_restrictions"],
+            OpName::SetRelationCounts => &["label", "min_count", "max_count"],
+            OpName::SetInverse => &["label", "inverse_of"],
+            OpName::SetSymmetric => &["label", "symmetric"],
+            OpName::AddIndividual | OpName::SetIndividual => &["individual"],
+            OpName::RemoveIndividual => &["id"],
+            OpName::OrderIndividuals => &["ids"],
+        }
     }
 }
 
 impl Operation {
+    /// The operation's name.
+    pub fn name(&self) -> OpName {
+        match self {
+            Operation::AddNodeType { .. } => OpName::AddNodeType,
+            Operation::RemoveNodeType { .. } => OpName::RemoveNodeType,
+            Operation::RenameNodeType { .. } => OpName::RenameNodeType,
+            Operation::MergeNodeTypes { .. } => OpName::MergeNodeTypes,
+            Operation::AddRelationType { .. } => OpName::AddRelationType,
+            Operation::RemoveRelationType { .. } => OpName::RemoveRelationType,
+            Operation::RenameRelationType { .. } => OpName::RenameRelationType,
+            Operation::MergeRelationTypes { .. } => OpName::MergeRelationTypes,
+            Operation::AddProperty { .. } => OpName::AddProperty,
+            Operation::RemoveProperty { .. } => OpName::RemoveProperty,
+            Operation::RenameProperty { .. } => OpName::RenameProperty,
+            Operation::SetProperty { .. } => OpName::SetProperty,
+            Operation::SetDescription { .. } => OpName::SetDescription,
+            Operation::SetIri { .. } => OpName::SetIri,
+            Operation::SetParents { .. } => OpName::SetParents,
+            Operation::SetKey { .. } => OpName::SetKey,
+            Operation::SetEndpoints { .. } => OpName::SetEndpoints,
+            Operation::SetProfile { .. } => OpName::SetProfile,
+            Operation::OrderNodeTypes { .. } => OpName::OrderNodeTypes,
+            Operation::OrderRelationTypes { .. } => OpName::OrderRelationTypes,
+            Operation::OrderProperties { .. } => OpName::OrderProperties,
+            Operation::SetOntology { .. } => OpName::SetOntology,
+            Operation::SetImports { .. } => OpName::SetImports,
+            Operation::SetAbstract { .. } => OpName::SetAbstract,
+            Operation::SetDisjointWith { .. } => OpName::SetDisjointWith,
+            Operation::SetSynonyms { .. } => OpName::SetSynonyms,
+            Operation::SetNames { .. } => OpName::SetNames,
+            Operation::SetRelationRestrictions { .. } => OpName::SetRelationRestrictions,
+            Operation::SetRelationCounts { .. } => OpName::SetRelationCounts,
+            Operation::SetInverse { .. } => OpName::SetInverse,
+            Operation::SetSymmetric { .. } => OpName::SetSymmetric,
+            Operation::AddIndividual { .. } => OpName::AddIndividual,
+            Operation::RemoveIndividual { .. } => OpName::RemoveIndividual,
+            Operation::SetIndividual { .. } => OpName::SetIndividual,
+            Operation::OrderIndividuals { .. } => OpName::OrderIndividuals,
+        }
+    }
+
     /// The operation's `op`, as the JSON form names it.
     pub fn op(&self) -> &'static str {
-        match self {
-            Operation::AddNodeType { .. } => "add_node_type",
-            Operation::RemoveNodeType { .. } => "remove_node_type",
-            Operation::RenameNodeType { .. } => "rename_node_type",
-            Operation::MergeNodeTypes { .. } => "merge_node_types",
-            Operation::AddRelationType { .. } => "add_relation_type",
-            Operation::RemoveRelationType { .. } => "remove_relation_type",
-            Operation::RenameRelationType { .. } => "rename_relation_type",
-            Operation::MergeRelationTypes { .. } => "merge_relation_types",
-            Operation::AddProperty { .. } => "add_property",
-            Operation::RemoveProperty { .. } => "remove_property",
-            Operation::RenameProperty { .. } => "rename_property",
-            Operation::SetProperty { .. } => "set_property",
-            Operation::SetDescription { .. } => "set_description",
-            Operation::SetIri { .. } => "set_iri",
-            Operation::SetParents { .. } => "set_parents",
-            Operation::SetKey { .. } => "set_key",
-            Operation::SetEndpoints { .. } => "set_endpoints",
-            Operation::SetProfile { .. } => "set_profile",
-            Operation::OrderNodeTypes { .. } => "order_node_types",
-            Operation::OrderRelationTypes { .. } => "order_relation_types",
-            Operation::OrderProperties { .. } => "order_properties",
-            Operation::SetOntology { .. } => "set_ontology",
-            Operation::SetImports { .. } => "set_imports",
-            Operation::SetAbstract { .. } => "set_abstract",
-            Operation::SetDisjointWith { .. } => "set_disjoint_with",
-            Operation::SetSynonyms { .. } => "set_synonyms",
-            Operation::SetNames { .. } => "set_names",
-            Operation::SetRelationRestrictions { .. } => "set_relation_restrictions",
-            Operation::SetRelationCounts { .. } => "set_relation_counts",
-            Operation::SetInverse { .. } => "set_inverse",
-            Operation::SetSymmetric { .. } => "set_symmetric",
-            Operation::AddIndividual { .. } => "add_individual",
-            Operation::RemoveIndividual { .. } => "remove_individual",
-            Operation::SetIndividual { .. } => "set_individual",
-            Operation::OrderIndividuals { .. } => "order_individuals",
-        }
+        self.name().as_str()
     }
 
     /// The checks hygm's operation types make when built: identifiers, kinds, counts, a profile's settings.
@@ -748,87 +840,87 @@ pub fn operation_from_value(
         }
     };
     let op = raw["op"].as_str().unwrap_or_default();
-    if !OPERATIONS.contains(&op) {
-        return Err(ModelError::new(
-            ErrorCode::UnknownOperation,
-            format!("{at}: unknown op {op:?}; known: {OPERATIONS:?}"),
-        ));
-    }
-    let known: Vec<&str> = fields(op).iter().map(|f| f.trim_start_matches('|')).collect();
+    let Some(name) = OpName::parse(op) else {
+        let known: Vec<&str> = OpName::ALL.iter().map(|n| n.as_str()).collect();
+        return Err(ModelError::new(ErrorCode::UnknownOperation, format!("{at}: unknown op {op:?}; known: {known:?}")));
+    };
+    let known: Vec<&str> = name.fields().iter().map(|f| f.trim_start_matches('|')).collect();
     let mut unknown: Vec<&String> = raw.keys().filter(|k| *k != "op" && !known.contains(&k.as_str())).collect();
     unknown.sort();
     if let Some(key) = unknown.first() {
         return Err(ModelError::new(ErrorCode::UnknownKey, format!("{at}: {op} has unknown key {key:?}")));
     }
-    for field in fields(op).iter().filter(|f| !f.starts_with('|')) {
+    for field in name.fields().iter().filter(|f| !f.starts_with('|')) {
         if !raw.contains_key(*field) {
             return Err(ModelError::new(ErrorCode::InvalidFormat, format!("{at}: {op} needs {field:?}")));
         }
     }
     let read = Fields { raw, at: &at };
-    let operation = read_operation(op, &read, resolver).map_err(|e| e.prefixed(&format!("{at}:")))?;
+    let operation = read_operation(name, &read, resolver).map_err(|e| e.prefixed(&format!("{at}:")))?;
     operation.check().map_err(|e| e.prefixed(&format!("{at}:")))?;
     Ok(operation)
 }
 
 /// Each field read as its type, in field order; construction checks come after, as in hygm.
 fn read_operation(
-    op: &str,
+    name: OpName,
     read: &Fields<'_>,
     resolver: Option<&mut dyn ImportResolver>,
 ) -> Result<Operation, ModelError> {
-    Ok(match op {
-        "add_node_type" => Operation::AddNodeType {
+    Ok(match name {
+        OpName::AddNodeType => Operation::AddNodeType {
             node_type: node_type_from_value(read.value("node_type"), &read.embedded("node_type"))?,
         },
-        "remove_node_type" => Operation::RemoveNodeType { label: read.string("label")? },
-        "rename_node_type" => Operation::RenameNodeType { label: read.string("label")?, to: read.string("to")? },
-        "merge_node_types" => Operation::MergeNodeTypes { label: read.string("label")?, into: read.string("into")? },
-        "add_relation_type" => Operation::AddRelationType {
+        OpName::RemoveNodeType => Operation::RemoveNodeType { label: read.string("label")? },
+        OpName::RenameNodeType => Operation::RenameNodeType { label: read.string("label")?, to: read.string("to")? },
+        OpName::MergeNodeTypes => {
+            Operation::MergeNodeTypes { label: read.string("label")?, into: read.string("into")? }
+        }
+        OpName::AddRelationType => Operation::AddRelationType {
             relation_type: relation_type_from_value(read.value("relation_type"), &read.embedded("relation_type"))?,
         },
-        "remove_relation_type" => Operation::RemoveRelationType { label: read.string("label")? },
-        "rename_relation_type" => {
+        OpName::RemoveRelationType => Operation::RemoveRelationType { label: read.string("label")? },
+        OpName::RenameRelationType => {
             Operation::RenameRelationType { label: read.string("label")?, to: read.string("to")? }
         }
-        "merge_relation_types" => {
+        OpName::MergeRelationTypes => {
             Operation::MergeRelationTypes { label: read.string("label")?, into: read.string("into")? }
         }
-        "add_property" | "set_property" => {
+        OpName::AddProperty | OpName::SetProperty => {
             let (kind, label) = (read.string("kind")?, read.string("label")?);
             let property = property_from_value(read.value("property"), &read.embedded("property"))?;
             let kind = Kind::parse(&kind)?;
-            if op == "add_property" {
+            if name == OpName::AddProperty {
                 Operation::AddProperty { kind, label, property }
             } else {
                 Operation::SetProperty { kind, label, property }
             }
         }
-        "remove_property" => {
+        OpName::RemoveProperty => {
             let (kind, label, name) = (read.string("kind")?, read.string("label")?, read.string("name")?);
             Operation::RemoveProperty { kind: Kind::parse(&kind)?, label, name }
         }
-        "rename_property" => {
+        OpName::RenameProperty => {
             let (kind, label) = (read.string("kind")?, read.string("label")?);
             let (name, to) = (read.string("name")?, read.string("to")?);
             Operation::RenameProperty { kind: Kind::parse(&kind)?, label, name, to }
         }
-        "set_description" => {
+        OpName::SetDescription => {
             let (kind, label, description) = (read.string("kind")?, read.string("label")?, read.string("description")?);
             Operation::SetDescription { kind: Kind::parse(&kind)?, label, description }
         }
-        "set_iri" => {
+        OpName::SetIri => {
             let (kind, label, iri) = (read.string("kind")?, read.string("label")?, read.optional_string("iri")?);
             Operation::SetIri { kind: Kind::parse(&kind)?, label, iri }
         }
-        "set_parents" => Operation::SetParents { label: read.string("label")?, parents: read.strings("parents")? },
-        "set_key" => Operation::SetKey { label: read.string("label")?, key: read.strings("key")? },
-        "set_endpoints" => Operation::SetEndpoints {
+        OpName::SetParents => Operation::SetParents { label: read.string("label")?, parents: read.strings("parents")? },
+        OpName::SetKey => Operation::SetKey { label: read.string("label")?, key: read.strings("key")? },
+        OpName::SetEndpoints => Operation::SetEndpoints {
             label: read.string("label")?,
             start_labels: read.strings("start_labels")?,
             end_labels: read.strings("end_labels")?,
         },
-        "set_profile" => {
+        OpName::SetProfile => {
             let profile = read.string("profile")?;
             let settings = match read.value("settings") {
                 Value::Null => None,
@@ -839,32 +931,32 @@ fn read_operation(
             let property_name = if read.has("property_name") { read.optional_string("property_name")? } else { None };
             Operation::SetProfile { profile, settings, kind: ProfileKind::parse(&kind)?, label, property_name }
         }
-        "order_node_types" => Operation::OrderNodeTypes { labels: read.strings("labels")? },
-        "order_relation_types" => Operation::OrderRelationTypes { labels: read.strings("labels")? },
-        "order_properties" => {
+        OpName::OrderNodeTypes => Operation::OrderNodeTypes { labels: read.strings("labels")? },
+        OpName::OrderRelationTypes => Operation::OrderRelationTypes { labels: read.strings("labels")? },
+        OpName::OrderProperties => {
             let (kind, label, names) = (read.string("kind")?, read.string("label")?, read.strings("names")?);
             Operation::OrderProperties { kind: Kind::parse(&kind)?, label, names }
         }
-        "set_ontology" => Operation::SetOntology {
+        OpName::SetOntology => Operation::SetOntology {
             ontology: match read.value("ontology") {
                 Value::Null => None,
                 value => Some(ontology_from_value(value, &read.embedded("ontology"))?),
             },
         },
-        "set_imports" => {
+        OpName::SetImports => {
             Operation::SetImports { imports: imports_from_value(read.value("imports"), read.at, resolver)? }
         }
-        "set_abstract" => {
+        OpName::SetAbstract => {
             Operation::SetAbstract { label: read.string("label")?, r#abstract: read.boolean("abstract")? }
         }
-        "set_disjoint_with" => {
+        OpName::SetDisjointWith => {
             Operation::SetDisjointWith { label: read.string("label")?, disjoint_with: read.strings("disjoint_with")? }
         }
-        "set_synonyms" => {
+        OpName::SetSynonyms => {
             let (kind, label, synonyms) = (read.string("kind")?, read.string("label")?, read.strings("synonyms")?);
             Operation::SetSynonyms { kind: Kind::parse(&kind)?, label, synonyms }
         }
-        "set_names" => {
+        OpName::SetNames => {
             let (kind, label, names) = (read.string("kind")?, read.string("label")?, read.mapping("names")?);
             let kind = Kind::parse(&kind)?;
             // hygm checks the label before the names' shape.
@@ -882,7 +974,7 @@ fn read_operation(
                 .collect::<Result<Names, _>>()?;
             Operation::SetNames { kind, label, names }
         }
-        "set_relation_restrictions" => {
+        OpName::SetRelationRestrictions => {
             let label = read.string("label")?;
             let Value::Array(items) = read.value("relation_restrictions") else {
                 return Err(read.wrong("relation_restrictions", "a list"));
@@ -894,7 +986,7 @@ fn read_operation(
                 .collect::<Result<_, _>>()?;
             Operation::SetRelationRestrictions { label, relation_restrictions }
         }
-        "set_relation_counts" => {
+        OpName::SetRelationCounts => {
             let label = read.string("label")?;
             let (min_count, max_count) = (read.integer("min_count")?, read.optional_integer("max_count")?);
             // hygm checks the label before the counts' signs.
@@ -905,21 +997,20 @@ fn read_operation(
                 max_count: max_count.map(|most| whole("max_count", most)).transpose()?,
             }
         }
-        "set_inverse" => {
+        OpName::SetInverse => {
             Operation::SetInverse { label: read.string("label")?, inverse_of: read.optional_string("inverse_of")? }
         }
-        "set_symmetric" => {
+        OpName::SetSymmetric => {
             Operation::SetSymmetric { label: read.string("label")?, symmetric: read.boolean("symmetric")? }
         }
-        "add_individual" => Operation::AddIndividual {
+        OpName::AddIndividual => Operation::AddIndividual {
             individual: individual_from_value(read.value("individual"), &read.embedded("individual"))?,
         },
-        "remove_individual" => Operation::RemoveIndividual { id: read.string("id")? },
-        "set_individual" => Operation::SetIndividual {
+        OpName::RemoveIndividual => Operation::RemoveIndividual { id: read.string("id")? },
+        OpName::SetIndividual => Operation::SetIndividual {
             individual: individual_from_value(read.value("individual"), &read.embedded("individual"))?,
         },
-        "order_individuals" => Operation::OrderIndividuals { ids: read.strings("ids")? },
-        _ => unreachable!("operation_from_value refuses an unknown op first"),
+        OpName::OrderIndividuals => Operation::OrderIndividuals { ids: read.strings("ids")? },
     })
 }
 

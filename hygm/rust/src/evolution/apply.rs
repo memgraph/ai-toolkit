@@ -10,7 +10,7 @@ use crate::evolution::operations::{Kind, Operation, ProfileKind};
 use crate::profiles::{label_settings, Level};
 use crate::types::{Model, NodeType, Profiles, Property, RelationType, Settings};
 use crate::validation::validate_model;
-use crate::writer::check_imports;
+use crate::writer::{check_import_order, check_imports};
 
 /// `model` with `operations` applied in order; `model` itself is never changed.
 ///
@@ -24,9 +24,11 @@ use crate::writer::check_imports;
 /// `duplicate_property`, `unknown_individual`, `duplicate_individual` or
 /// `invalid_operation` when an operation doesn't apply to the model it
 /// meets, naming which one; what [`Operation::check`] refuses; the codes of
-/// [`validate_model`] when the result fails it; or `duplicate_label` or
+/// [`validate_model`] when the result fails it; `duplicate_label` or
 /// `duplicate_individual` when the result lacks or changes a type or
-/// individual one of its imports declares.
+/// individual one of its imports declares, or two imports declare one
+/// differently; or `invalid_operation` when the result puts an imported
+/// declaration in an order a model file can't keep.
 pub fn apply(model: &Model, operations: &[Operation]) -> Result<Model, ModelError> {
     let result = apply_unvalidated(model, operations)?;
     let issues = validate_model(&result);
@@ -38,6 +40,7 @@ pub fn apply(model: &Model, operations: &[Operation]) -> Result<Model, ModelErro
         ));
     }
     check_imports(&result)?;
+    check_import_order(&result)?;
     Ok(result)
 }
 

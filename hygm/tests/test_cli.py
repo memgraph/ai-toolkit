@@ -106,6 +106,7 @@ def test_apply_resolves_set_imports_against_the_model_file(tmp_path):
             [
                 {"op": "set_imports", "imports": [{"path": "base.yaml"}]},
                 {"op": "add_node_type", "node_type": {"label": "Thing", "description": "anything"}},
+                {"op": "order_node_types", "labels": ["Thing", "Wine"]},
             ]
         )
     )
@@ -113,6 +114,52 @@ def test_apply_resolves_set_imports_against_the_model_file(tmp_path):
 
     assert main(["apply", str(model), str(operations), "-o", str(out)]) == 0
     assert ManualStrategy().create_model(out).node_labels() == ("Thing", "Wine")
+
+
+def test_apply_refuses_an_order_the_model_file_would_lose(tmp_path, capsys):
+    (tmp_path / "base.yaml").write_text("version: 2\nnode_types:\n  - {label: Thing, description: anything}\n")
+    model = tmp_path / "model.yaml"
+    model.write_text("version: 2\nnode_types:\n  - {label: Wine, description: a wine}\n")
+    operations = tmp_path / "ops.json"
+    operations.write_text(
+        json.dumps(
+            [
+                {"op": "set_imports", "imports": [{"path": "base.yaml"}]},
+                {"op": "add_node_type", "node_type": {"label": "Thing", "description": "anything"}},
+            ]
+        )
+    )
+
+    assert main(["apply", str(model), str(operations)]) == 1
+    assert "invalid_operation" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["apply", "convert"])
+def test_a_model_written_to_another_directory_still_imports_the_same_file(tmp_path, command):
+    source, elsewhere = tmp_path / "src", tmp_path / "out"
+    source.mkdir()
+    elsewhere.mkdir()
+    (source / "base.yaml").write_text("version: 2\nnode_types:\n  - {label: Thing, description: anything}\n")
+    # A different base beside the output, which a path left as written would pick up.
+    (elsewhere / "base.yaml").write_text("version: 2\nnode_types:\n  - {label: Thing, description: other}\n")
+    model = source / "model.yaml"
+    model.write_text(
+        "version: 2\nimports: [{path: base.yaml}]\nnode_types:\n  - {label: Wine, description: a wine, parents: [Thing]}\n"
+    )
+    operations = tmp_path / "ops.json"
+    operations.write_text(
+        json.dumps([{"op": "set_description", "kind": "node", "label": "Wine", "description": "red"}])
+    )
+    out = elsewhere / "model.json"
+    argv = (
+        ["apply", str(model), str(operations), "-o", str(out)]
+        if command == "apply"
+        else ["convert", str(model), str(out)]
+    )
+
+    assert main(argv) == 0
+    assert json.loads(out.read_text())["imports"] == [{"path": "../src/base.yaml"}]
+    assert ManualStrategy().create_model(out).node_type("Thing").description == "anything"
 
 
 def test_apply_exits_1_with_the_code_when_an_operation_doesnt_apply(tmp_path, capsys):
