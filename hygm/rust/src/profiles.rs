@@ -27,27 +27,39 @@ pub const REGISTERED: [&str; 3] = ["extraction", "conversation", "learning"];
 /// `extraction.identity`'s values, the one setting a version-1 file carries.
 pub const IDENTITIES: [&str; 3] = ["global", "chunk", "span"];
 
-/// What makes one setting's value valid.
-pub type Check = fn(&Value) -> bool;
-
-fn boolean(value: &Value) -> bool {
-    value.is_boolean()
+/// What a setting's value must be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingKind {
+    /// `true` or `false`.
+    Boolean,
+    /// A node label, a valid identifier; renames and merges of the type carry it.
+    Label,
+    /// One of [`IDENTITIES`].
+    Identity,
 }
 
-fn label(value: &Value) -> bool {
-    value.as_str().is_some_and(is_valid_identifier)
+impl SettingKind {
+    /// Whether `value` is a valid value of this kind.
+    pub fn accepts(self, value: &Value) -> bool {
+        match self {
+            SettingKind::Boolean => value.is_boolean(),
+            SettingKind::Label => value.as_str().is_some_and(is_valid_identifier),
+            SettingKind::Identity => value.as_str().is_some_and(|v| IDENTITIES.contains(&v)),
+        }
+    }
 }
 
-fn identity(value: &Value) -> bool {
-    value.as_str().is_some_and(|v| IDENTITIES.contains(&v))
-}
-
-/// The settings `profile` takes at `level`, each with its check; none for a level it has no settings at.
-pub fn settings(profile: &str, level: Level) -> &'static [(&'static str, Check)] {
+/// The settings `profile` takes at `level`, each with its kind; none for a level it has no settings at.
+pub fn settings(profile: &str, level: Level) -> &'static [(&'static str, SettingKind)] {
     match (profile, level) {
-        ("extraction", Level::Node) => &[("identity", identity), ("value", boolean)],
-        ("conversation", Level::Model) => &[("speaker", label), ("other_person", label)],
-        ("learning", Level::Node) => &[("protected", boolean), ("catch_all", boolean)],
+        ("extraction", Level::Node) => &[("identity", SettingKind::Identity), ("value", SettingKind::Boolean)],
+        ("conversation", Level::Model) => &[("speaker", SettingKind::Label), ("other_person", SettingKind::Label)],
+        ("learning", Level::Node) => &[("protected", SettingKind::Boolean), ("catch_all", SettingKind::Boolean)],
         _ => &[],
     }
+}
+
+/// The settings of `profile` at `level` whose value names a node type.
+pub fn label_settings(profile: &str, level: Level) -> impl Iterator<Item = &'static str> {
+    settings(profile, level).iter().filter(|(_, kind)| *kind == SettingKind::Label).map(|(key, _)| *key)
 }

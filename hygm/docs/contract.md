@@ -317,6 +317,12 @@ imports:
   diamond of imports is fine.
 - An importing model doesn't change imported types. It refines them by
   subtyping them.
+- A reader lists imported declarations first, in import order, then the
+  importing file's own. Writing a model, or applying operations to one,
+  refuses a model the file can't express: one whose imports declare a label
+  differently (`duplicate_label`), and, for operations, one whose imported
+  declarations aren't first in that order (`invalid_operation`), since
+  writing it would lose the order.
 - The OWL counterpart is `owl:imports`. A reader that can't read files (one
   given a model as data) refuses a model with imports (`unknown_model`)
   unless the caller resolves them first.
@@ -356,6 +362,8 @@ New property keys, all optional:
 
 - `required: true` is shorthand for `min_count: 1`; a file may use either,
   and they must agree (`count_conflict`). `min_count` ≤ `max_count`.
+- A count, here and wherever a model holds one, is at most 2^64 − 1, so
+  every implementation reads the same models (`invalid_format` above it).
 - A multi-valued property holds a list of values of its type. Its `default`
   and `value` are lists, and `values` and the bounds apply to each element.
 - `default`, `value`, `minimum` and `maximum` must be valid values of the
@@ -850,7 +858,7 @@ fixture holds exactly one problem.
 | `missing_value` | 1 | An individual without a required property (4.17). |
 | `unknown_individual` | 1 | A relation naming an individual that isn't declared (4.17). |
 | `unknown_operation` | 6 | An operation hygm doesn't define. |
-| `invalid_operation` | 6 | A rename or merge into itself, or an order list that doesn't name each item exactly once. |
+| `invalid_operation` | 6 | A rename or merge into itself, an order list that doesn't name each item exactly once, or a result whose imported declarations aren't first, in import order (4.12). |
 
 ### 9.1 Lint: the design guidelines
 
@@ -885,10 +893,13 @@ and `naming_number` read a label's last word by simple plural rules.
 
 The `hygm` command line wraps the layers for files: `hygm validate <file>`,
 `hygm lint <file>`, `hygm convert <in> <out>` (model file or OWL, by suffix),
-`hygm diff <a> <b>` (the operations, as JSON) and `hygm resolve <model>
-[-o <out>] [--check]` (the resolved form, 4.18). It exits 1 only when a
-model fails validation or `--check` finds a stale resolved file; lint
-findings never fail it.
+`hygm diff <a> <b>` (the operations, as JSON), `hygm apply <model>
+<operations.json> [-o <out>]` (the model they make, section 11) and
+`hygm resolve <model> [-o <out>] [--check]` (the resolved form, 4.18). It
+exits 1 only when a model fails validation, an operation doesn't apply, or
+`--check` finds a stale resolved file; lint findings never fail it.
+`convert` and `apply` rewrite the `imports` paths of a model written to
+another directory so they name the same files from there.
 
 ## 10. OWL import and export
 

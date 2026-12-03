@@ -1,0 +1,12 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_property",
+      "kind": "node",
+      "label": "Order",
+      "name": "total",
+      "to": "grand total"
+    }
+  ]
+}

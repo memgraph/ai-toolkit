@@ -1,0 +1,234 @@
+{
+  "a": "../models/shop.model.yaml",
+  "b": "../models/shop-revised.model.yaml",
+  "operations": [
+    {
+      "op": "remove_node_type",
+      "label": "Supplier"
+    },
+    {
+      "op": "remove_relation_type",
+      "label": "supplies"
+    },
+    {
+      "op": "remove_individual",
+      "id": "house_brand"
+    },
+    {
+      "op": "set_description",
+      "kind": "node",
+      "label": "Product",
+      "description": "Something the shop sells, physical or not"
+    },
+    {
+      "op": "set_profile",
+      "profile": "learning",
+      "settings": null,
+      "kind": "node",
+      "label": "Product"
+    },
+    {
+      "op": "set_property",
+      "kind": "node",
+      "label": "Product",
+      "property": {
+        "name": "weight",
+        "type": "float",
+        "minimum": 0,
+        "unit": "kg"
+      }
+    },
+    {
+      "op": "add_property",
+      "kind": "node",
+      "label": "Product",
+      "property": {
+        "name": "title"
+      }
+    },
+    {
+      "op": "order_properties",
+      "kind": "node",
+      "label": "Product",
+      "names": [
+        "weight",
+        "sku",
+        "title"
+      ]
+    },
+    {
+      "op": "set_abstract",
+      "label": "Party",
+      "abstract": true
+    },
+    {
+      "op": "set_synonyms",
+      "kind": "node",
+      "label": "Party",
+      "synonyms": [
+        "Contact"
+      ]
+    },
+    {
+      "op": "set_iri",
+      "kind": "node",
+      "label": "Customer",
+      "iri": null
+    },
+    {
+      "op": "set_relation_restrictions",
+      "label": "Customer",
+      "relation_restrictions": [
+        {
+          "relation": "placed",
+          "min_count": 1,
+          "max_count": 100
+        }
+      ]
+    },
+    {
+      "op": "set_names",
+      "kind": "node",
+      "label": "Customer",
+      "names": {
+        "en": "Customer",
+        "de": "Kunde"
+      }
+    },
+    {
+      "op": "set_profile",
+      "profile": "learning",
+      "settings": {
+        "catch_all": false
+      },
+      "kind": "node",
+      "label": "Customer"
+    },
+    {
+      "op": "remove_property",
+      "kind": "node",
+      "label": "Customer",
+      "name": "tier"
+    },
+    {
+      "op": "set_disjoint_with",
+      "label": "Order",
+      "disjoint_with": [
+        "Customer"
+      ]
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Review",
+        "description": "What a customer thought of a product",
+        "properties": [
+          {
+            "name": "stars",
+            "type": "integer",
+            "required": true,
+            "minimum": 1,
+            "maximum": 5
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_relation_counts",
+      "label": "placed",
+      "min_count": 0,
+      "max_count": 1000
+    },
+    {
+      "op": "set_property",
+      "kind": "relation",
+      "label": "placed",
+      "property": {
+        "name": "at",
+        "type": "datetime",
+        "required": true
+      }
+    },
+    {
+      "op": "set_relation_counts",
+      "label": "contains",
+      "min_count": 1,
+      "max_count": null
+    },
+    {
+      "op": "set_iri",
+      "kind": "relation",
+      "label": "placed_by",
+      "iri": "https://example.org/shop#placedBy"
+    },
+    {
+      "op": "add_relation_type",
+      "relation_type": {
+        "label": "reviewed",
+        "description": "The customer reviewed the product",
+        "start_labels": [
+          "Customer"
+        ],
+        "end_labels": [
+          "Review"
+        ]
+      }
+    },
+    {
+      "op": "set_profile",
+      "profile": "conversation",
+      "settings": {
+        "speaker": "Customer",
+        "other_person": "Party"
+      },
+      "kind": "model"
+    },
+    {
+      "op": "set_ontology",
+      "ontology": {
+        "name": "shop",
+        "description": "What a small web shop sells, and to whom"
+      }
+    },
+    {
+      "op": "set_individual",
+      "individual": {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "GIFT-CARD",
+          "title": "Gift card"
+        }
+      }
+    },
+    {
+      "op": "add_individual",
+      "individual": {
+        "id": "e_book",
+        "type": "Product",
+        "properties": {
+          "sku": "EBOOK"
+        }
+      }
+    },
+    {
+      "op": "order_node_types",
+      "labels": [
+        "Product",
+        "Party",
+        "Customer",
+        "Order",
+        "Review"
+      ]
+    },
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "placed",
+        "contains",
+        "placed_by",
+        "reviewed"
+      ]
+    }
+  ]
+}

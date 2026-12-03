@@ -1,0 +1,49 @@
+{
+  "model": "../../models/legacy.model.yaml",
+  "operations": [
+    {
+      "op": "set_description",
+      "kind": "node",
+      "label": "City",
+      "description": "A town or a city"
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Country",
+        "description": "A country"
+      }
+    }
+  ],
+  "expected": {
+    "entity_types": [
+      {
+        "label": "Person",
+        "description": "A person",
+        "identity": "global"
+      },
+      {
+        "label": "City",
+        "description": "A town or a city",
+        "identity": "chunk"
+      },
+      {
+        "label": "Country",
+        "description": "A country",
+        "identity": "chunk"
+      }
+    ],
+    "relation_types": [
+      {
+        "label": "lives_in",
+        "description": "The person lives in the city",
+        "start_labels": [
+          "Person"
+        ],
+        "end_labels": [
+          "City"
+        ]
+      }
+    ]
+  }
+}

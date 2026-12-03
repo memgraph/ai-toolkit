@@ -1,7 +1,8 @@
 # hygm (Rust)
 
 hygm's model layer in Rust, for consumers that can't call Python: read a
-model file, validate it, and resolve it. The files are the contract
+model file, validate it, resolve it, change it with evolution operations,
+and write it back. The files are the contract
 ([`../docs/contract.md`](../docs/contract.md)); this crate and the Python
 package are two readers of them, held together by the shared
 [conformance fixtures](../conformance/).
@@ -9,6 +10,10 @@ package are two readers of them, held together by the shared
 ```rust
 let model = hygm::load_model("shop.model.yaml")?;   // imports resolved, validated
 let resolved = hygm::resolved_to_json(&model)?;     // byte for byte `hygm resolve`
+
+let ops = [hygm::operation_from_value(&raw_op, "changeset", None)?];
+let changed = hygm::apply(&model, &ops)?;           // validated, imports checked
+let written = hygm::model_to_json(&changed)?;       // byte for byte `hygm convert <model> <out>.json`
 ```
 
 | Function | What it does |
@@ -18,6 +23,11 @@ let resolved = hygm::resolved_to_json(&model)?;     // byte for byte `hygm resol
 | `read_model(...)` | Format checks only, without the validation gate. |
 | `validate_model(&model)` | The hard gate (contract, section 9): every issue, each with its contract code. |
 | `resolve_model(&model)`, `resolved_to_json(&model)` | The resolved form (contract, 4.18). |
+| `model_to_value(&model)`, `model_to_json(&model)` | The model file again, version 1 when it still fits, else version 2 with defaults left out; an importing model writes its `imports` paths and its own types. |
+| `Operation`, `OpName`, `operation_from_value(...)`, `operation_to_value(&op)` | The evolution operations (contract, section 11) and their JSON form, every `op` the Python package defines; `OpName::ALL` lists them. |
+| `apply(&model, &ops)`, `apply_unvalidated(...)` | The model the operations make; only the result is validated. |
+| `diff(&a, &b)` | The operations that turn `a` into `b`. |
+| `FileImports::new(path)` | An `ImportResolver` for paths relative to a model file, as `load_model` resolves them: for a `set_imports` operation, or a model read back after writing. |
 
 Errors carry the contract's codes (`ErrorCode`), the same ones the Python
 reader reports for the same file.
@@ -35,8 +45,9 @@ int does, so take a `Number`'s text rather than `as_i64` when it may be large.
   values, or hand the crate JSON.
 - **No version-1 profile hook.** A version-1 file implies nothing beyond its
   node-level `identity`, as in Python without `version_1_profiles`.
-- **Not ported yet:** writing a model back (`model_to_mapping`), reading a
-  resolved file, mappings, lint, evolution operations, OWL and the
+- **Writing is JSON only.** `model_to_json` writes what `hygm convert` writes
+  for a `.json` output; there is no YAML writer.
+- **Not ported yet:** reading a resolved file, mappings, lint, OWL and the
   Memgraph plan.
 
 ## Development

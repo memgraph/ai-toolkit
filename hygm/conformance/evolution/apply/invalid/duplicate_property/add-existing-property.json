@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "add_property",
+      "kind": "node",
+      "label": "Order",
+      "property": {
+        "name": "total"
+      }
+    }
+  ]
+}

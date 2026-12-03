@@ -1,0 +1,9 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "remove_node_type",
+      "label": "Not a label"
+    }
+  ]
+}

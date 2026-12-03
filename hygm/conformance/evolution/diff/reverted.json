@@ -1,0 +1,232 @@
+{
+  "a": "../models/shop-revised.model.yaml",
+  "b": "../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "remove_node_type",
+      "label": "Review"
+    },
+    {
+      "op": "remove_relation_type",
+      "label": "reviewed"
+    },
+    {
+      "op": "remove_individual",
+      "id": "e_book"
+    },
+    {
+      "op": "set_abstract",
+      "label": "Party",
+      "abstract": false
+    },
+    {
+      "op": "set_synonyms",
+      "kind": "node",
+      "label": "Party",
+      "synonyms": []
+    },
+    {
+      "op": "set_iri",
+      "kind": "node",
+      "label": "Customer",
+      "iri": "https://example.org/shop#Customer"
+    },
+    {
+      "op": "set_relation_restrictions",
+      "label": "Customer",
+      "relation_restrictions": [
+        {
+          "relation": "placed",
+          "min_count": 1
+        }
+      ]
+    },
+    {
+      "op": "set_names",
+      "kind": "node",
+      "label": "Customer",
+      "names": {}
+    },
+    {
+      "op": "set_profile",
+      "profile": "learning",
+      "settings": null,
+      "kind": "node",
+      "label": "Customer"
+    },
+    {
+      "op": "add_property",
+      "kind": "node",
+      "label": "Customer",
+      "property": {
+        "name": "tier",
+        "values": [
+          "standard",
+          "gold",
+          "platinum"
+        ]
+      }
+    },
+    {
+      "op": "order_properties",
+      "kind": "node",
+      "label": "Customer",
+      "names": [
+        "customer_id",
+        "tier",
+        "email"
+      ]
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Supplier",
+        "description": "A party the shop buys from",
+        "parents": [
+          "Party"
+        ]
+      }
+    },
+    {
+      "op": "set_disjoint_with",
+      "label": "Order",
+      "disjoint_with": []
+    },
+    {
+      "op": "set_description",
+      "kind": "node",
+      "label": "Product",
+      "description": "Something the shop sells"
+    },
+    {
+      "op": "set_profile",
+      "profile": "learning",
+      "settings": {
+        "protected": true
+      },
+      "kind": "node",
+      "label": "Product"
+    },
+    {
+      "op": "remove_property",
+      "kind": "node",
+      "label": "Product",
+      "name": "title"
+    },
+    {
+      "op": "set_property",
+      "kind": "node",
+      "label": "Product",
+      "property": {
+        "name": "weight",
+        "type": "float",
+        "unit": "kg"
+      }
+    },
+    {
+      "op": "order_properties",
+      "kind": "node",
+      "label": "Product",
+      "names": [
+        "sku",
+        "weight"
+      ]
+    },
+    {
+      "op": "set_relation_counts",
+      "label": "placed",
+      "min_count": 0,
+      "max_count": null
+    },
+    {
+      "op": "set_property",
+      "kind": "relation",
+      "label": "placed",
+      "property": {
+        "name": "at",
+        "type": "datetime"
+      }
+    },
+    {
+      "op": "set_iri",
+      "kind": "relation",
+      "label": "placed_by",
+      "iri": null
+    },
+    {
+      "op": "set_relation_counts",
+      "label": "contains",
+      "min_count": 0,
+      "max_count": null
+    },
+    {
+      "op": "add_relation_type",
+      "relation_type": {
+        "label": "supplies",
+        "description": "The supplier supplies the product",
+        "start_labels": [
+          "Supplier"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      }
+    },
+    {
+      "op": "set_profile",
+      "profile": "conversation",
+      "settings": {
+        "speaker": "Customer"
+      },
+      "kind": "model"
+    },
+    {
+      "op": "set_ontology",
+      "ontology": null
+    },
+    {
+      "op": "set_individual",
+      "individual": {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "GIFT"
+        }
+      }
+    },
+    {
+      "op": "add_individual",
+      "individual": {
+        "id": "house_brand",
+        "type": "Supplier",
+        "properties": {
+          "name": "House brand"
+        },
+        "relations": {
+          "supplies": [
+            "gift_card"
+          ]
+        }
+      }
+    },
+    {
+      "op": "order_node_types",
+      "labels": [
+        "Party",
+        "Customer",
+        "Supplier",
+        "Order",
+        "Product"
+      ]
+    },
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "placed",
+        "placed_by",
+        "contains",
+        "supplies"
+      ]
+    }
+  ]
+}

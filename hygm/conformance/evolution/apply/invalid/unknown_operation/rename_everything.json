@@ -1,0 +1,8 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_everything"
+    }
+  ]
+}

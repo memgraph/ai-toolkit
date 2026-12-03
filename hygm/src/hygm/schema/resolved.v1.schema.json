@@ -152,14 +152,16 @@
         },
         "min_count": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "max_count": {
           "type": [
             "integer",
             "null"
           ],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "inverse_of": {
           "$ref": "#/$defs/identifier"
@@ -217,14 +219,16 @@
         },
         "min_count": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "max_count": {
           "type": [
             "integer",
             "null"
           ],
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "default": {},
         "value": {},
@@ -563,11 +567,13 @@
         },
         "min_count": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "max_count": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 18446744073709551615
         },
         "declared_by": {
           "$ref": "#/$defs/identifier"

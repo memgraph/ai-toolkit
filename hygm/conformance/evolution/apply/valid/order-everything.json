@@ -1,0 +1,215 @@
+{
+  "model": "../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "order_node_types",
+      "labels": [
+        "Product",
+        "Order",
+        "Party",
+        "Customer",
+        "Supplier"
+      ]
+    },
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "supplies",
+        "contains",
+        "placed",
+        "placed_by"
+      ]
+    },
+    {
+      "op": "order_properties",
+      "kind": "node",
+      "label": "Customer",
+      "names": [
+        "email",
+        "tier",
+        "customer_id"
+      ]
+    },
+    {
+      "op": "order_individuals",
+      "ids": [
+        "house_brand",
+        "gift_card"
+      ]
+    }
+  ],
+  "expected": {
+    "version": 2,
+    "node_types": [
+      {
+        "label": "Product",
+        "description": "Something the shop sells",
+        "properties": [
+          {
+            "name": "sku",
+            "required": true
+          },
+          {
+            "name": "weight",
+            "type": "float",
+            "unit": "kg"
+          }
+        ],
+        "profiles": {
+          "learning": {
+            "protected": true
+          }
+        }
+      },
+      {
+        "label": "Order",
+        "description": "A purchase a customer made",
+        "properties": [
+          {
+            "name": "order_id",
+            "required": true
+          },
+          {
+            "name": "total",
+            "type": "decimal",
+            "minimum": 0
+          }
+        ],
+        "key": [
+          "order_id"
+        ]
+      },
+      {
+        "label": "Party",
+        "description": "Any person or organization the shop deals with",
+        "properties": [
+          {
+            "name": "name",
+            "description": "Display name"
+          },
+          {
+            "name": "email"
+          }
+        ]
+      },
+      {
+        "label": "Customer",
+        "description": "A party that has placed at least one order",
+        "parents": [
+          "Party"
+        ],
+        "properties": [
+          {
+            "name": "email",
+            "description": "The billing address",
+            "required": true
+          },
+          {
+            "name": "tier",
+            "values": [
+              "standard",
+              "gold",
+              "platinum"
+            ]
+          },
+          {
+            "name": "customer_id",
+            "required": true
+          }
+        ],
+        "key": [
+          "customer_id"
+        ],
+        "iri": "https://example.org/shop#Customer",
+        "relation_restrictions": [
+          {
+            "relation": "placed",
+            "min_count": 1
+          }
+        ]
+      },
+      {
+        "label": "Supplier",
+        "description": "A party the shop buys from",
+        "parents": [
+          "Party"
+        ]
+      }
+    ],
+    "relation_types": [
+      {
+        "label": "supplies",
+        "description": "The supplier supplies the product",
+        "start_labels": [
+          "Supplier"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      },
+      {
+        "label": "contains",
+        "description": "The order contains the product",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      },
+      {
+        "label": "placed",
+        "description": "The customer placed the order",
+        "start_labels": [
+          "Customer"
+        ],
+        "end_labels": [
+          "Order"
+        ],
+        "properties": [
+          {
+            "name": "at",
+            "type": "datetime"
+          }
+        ]
+      },
+      {
+        "label": "placed_by",
+        "description": "The order was placed by the customer",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Customer"
+        ],
+        "inverse_of": "placed"
+      }
+    ],
+    "profiles": {
+      "conversation": {
+        "speaker": "Customer"
+      }
+    },
+    "individuals": [
+      {
+        "id": "house_brand",
+        "type": "Supplier",
+        "properties": {
+          "name": "House brand"
+        },
+        "relations": {
+          "supplies": [
+            "gift_card"
+          ]
+        }
+      },
+      {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "GIFT"
+        }
+      }
+    ]
+  }
+}

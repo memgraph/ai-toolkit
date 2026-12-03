@@ -1,0 +1,11 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_relation_counts",
+      "label": "contains",
+      "min_count": 0,
+      "max_count": 18446744073709551616
+    }
+  ]
+}

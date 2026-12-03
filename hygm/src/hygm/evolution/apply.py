@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from ..errors import ModelError
-from ..format import check_imports
+from ..format import check_import_order, check_imports
 from ..profiles import label_settings
 from ..types import HygmModel, Individual, NodeType, Property, RelationType
 from ..validation import validate_model
@@ -70,9 +70,11 @@ def apply(model: HygmModel, operations: Iterable[Operation], *, validate: bool =
             duplicate_property, unknown_individual, duplicate_individual or
             invalid_operation when an operation doesn't apply to the model it
             meets, naming which one; the codes of validate_model() when the
-            result fails it; or duplicate_label or duplicate_individual when
+            result fails it; duplicate_label or duplicate_individual when
             the result lacks or changes a type or individual one of its
-            imports declares.
+            imports declares, or two imports declare one differently; or
+            invalid_operation when the result puts an imported declaration
+            in an order a model file can't keep.
     """
     for index, operation in enumerate(operations):
         try:
@@ -86,6 +88,7 @@ def apply(model: HygmModel, operations: Iterable[Operation], *, validate: bool =
             codes = [issue.code or "invalid_format" for issue in result.critical_issues]
             raise ModelError(codes, f"The operations leave an invalid model: {problems}")
         check_imports(model)
+        check_import_order(model)
     return model
 
 

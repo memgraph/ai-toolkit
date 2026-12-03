@@ -1,0 +1,11 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_description",
+      "kind": "edge",
+      "label": "placed",
+      "description": "x"
+    }
+  ]
+}

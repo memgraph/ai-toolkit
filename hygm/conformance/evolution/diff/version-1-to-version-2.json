@@ -1,0 +1,44 @@
+{
+  "a": "../models/legacy.model.yaml",
+  "b": "../models/base.model.yaml",
+  "operations": [
+    {
+      "op": "remove_node_type",
+      "label": "Person"
+    },
+    {
+      "op": "remove_node_type",
+      "label": "City"
+    },
+    {
+      "op": "remove_relation_type",
+      "label": "lives_in"
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Thing",
+        "description": "Anything the catalog lists",
+        "properties": [
+          {
+            "name": "title",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "op": "add_relation_type",
+      "relation_type": {
+        "label": "related_to",
+        "description": "Two things are related",
+        "start_labels": [
+          "Thing"
+        ],
+        "end_labels": [
+          "Thing"
+        ]
+      }
+    }
+  ]
+}

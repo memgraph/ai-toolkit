@@ -1,0 +1,73 @@
+version: 2
+ontology:
+  name: shop
+  description: What a small web shop sells, and to whom
+node_types:
+  - label: Product
+    description: Something the shop sells, physical or not
+    properties:
+      - {name: weight, type: float, unit: kg, minimum: 0}
+      - {name: sku, required: true}
+      - {name: title}
+  - label: Party
+    description: Any person or organization the shop deals with
+    abstract: true
+    properties:
+      - {name: name, description: Display name}
+      - {name: email}
+    synonyms: [Contact]
+  - label: Customer
+    description: A party that has placed at least one order
+    parents: [Party]
+    key: [customer_id]
+    properties:
+      - {name: customer_id, required: true}
+      - {name: email, description: The billing address, required: true}
+    names: {en: Customer, de: Kunde}
+    relation_restrictions:
+      - {relation: placed, min_count: 1, max_count: 100}
+    profiles:
+      learning: {catch_all: false}
+  - label: Order
+    description: A purchase a customer made
+    key: [order_id]
+    disjoint_with: [Customer]
+    properties:
+      - {name: order_id, required: true}
+      - {name: total, type: decimal, minimum: 0}
+  - label: Review
+    description: What a customer thought of a product
+    properties:
+      - {name: stars, type: integer, minimum: 1, maximum: 5, required: true}
+relation_types:
+  - label: placed
+    description: The customer placed the order
+    start_labels: [Customer]
+    end_labels: [Order]
+    max_count: 1000
+    properties:
+      - {name: at, type: datetime, required: true}
+  - label: contains
+    description: The order contains the product
+    start_labels: [Order]
+    end_labels: [Product]
+    min_count: 1
+  - label: placed_by
+    description: The order was placed by the customer
+    start_labels: [Order]
+    end_labels: [Customer]
+    inverse_of: placed
+    iri: https://example.org/shop#placedBy
+  - label: reviewed
+    description: The customer reviewed the product
+    start_labels: [Customer]
+    end_labels: [Review]
+profiles:
+  conversation: {speaker: Customer, other_person: Party}
+individuals:
+  - id: gift_card
+    type: Product
+    properties: {sku: GIFT-CARD, title: Gift card}
+  - id: e_book
+    type: Product
+    properties: {sku: EBOOK}

@@ -25,6 +25,7 @@ from .profiles import (
     with_version_1_profiles,
 )
 from .types import (
+    MAX_COUNT,
     Conventions,
     HygmModel,
     Import,
@@ -158,6 +159,20 @@ def model_to_mapping(model: HygmModel, *, version_1_profiles: Version1Profiles |
     return _v2_mapping(model) if needs_version_2(model, version_1_profiles) else _v1_mapping(model)
 
 
+def model_to_json(model: HygmModel, *, version_1_profiles: Version1Profiles | None = None) -> str:
+    """`model` as a JSON model file: model_to_mapping() as two-space indented JSON with a final newline.
+
+    Key and list order are fixed, so every implementation of the contract
+    writes the same bytes for the same model (conformance/written/).
+
+    Raises:
+        ModelError: as model_to_mapping().
+    """
+    return (
+        json.dumps(model_to_mapping(model, version_1_profiles=version_1_profiles), indent=2, ensure_ascii=False) + "\n"
+    )
+
+
 def model_schema(version: int) -> dict[str, Any]:
     """The JSON Schema for a format `version`, as shipped in the package.
 
@@ -286,9 +301,29 @@ def check_imports(model: HygmModel) -> None:
     """Refuse `model` unless every type and individual its imports declare is in it, unchanged (4.12).
 
     Raises:
-        ModelError: `duplicate_label` or `duplicate_individual`, naming what changed or is missing.
+        ModelError: `duplicate_label` or `duplicate_individual`, naming what
+            changed or is missing, or what two imports declare differently.
     """
     _own_types(model)
+
+
+def check_import_order(model: HygmModel) -> None:
+    """Refuse `model` unless what its imports declare comes first, in import order, as a model file reads it (4.12).
+
+    Run after check_imports(), so every imported declaration is in `model`.
+
+    Raises:
+        ModelError: `invalid_operation`, naming the order a model file would give.
+    """
+    for attribute in ("node_types", "relation_types", "individuals"):
+        imported = list(_imported(model.imports, attribute))
+        names = [_name_of(d) for d in getattr(model, attribute)]
+        if names[: len(imported)] != imported:
+            raise ModelError(
+                "invalid_operation",
+                f"A model file lists imported {_KIND[attribute]}s first, in import order {imported}, "
+                f"so it can't keep the order {names}",
+            )
 
 
 def check_profile(profile: str, settings: Any, level: str, source: str) -> None:
@@ -353,7 +388,7 @@ def _own_types(model: HygmModel) -> tuple[list[NodeType], list[RelationType], li
         return list(model.node_types), list(model.relation_types), list(model.individuals)
     own = []
     for attribute in ("node_types", "relation_types", "individuals"):
-        imported = _imported(model.imports, attribute)
+        imported = {_name_of(d): d for d in _merged(model.imports, (), attribute, "The model")}
         declared = {_name_of(d): d for d in getattr(model, attribute)}
         for name, original in imported.items():
             if declared.get(name) != original:
@@ -819,7 +854,7 @@ class _Reader:
         value = item.get(key)
         if value is None and (nullable or key not in item):
             return None
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_COUNT:
             more = " or null" if nullable else ""
             raise self.fail("invalid_format", where, f"{key} must be a whole number{more}, got {value!r}")
         return value

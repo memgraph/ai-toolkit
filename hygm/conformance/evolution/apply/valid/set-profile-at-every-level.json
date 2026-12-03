@@ -1,0 +1,245 @@
+{
+  "model": "../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_profile",
+      "profile": "conversation",
+      "settings": {
+        "speaker": "Party",
+        "other_person": "Customer"
+      },
+      "kind": "model"
+    },
+    {
+      "op": "set_profile",
+      "profile": "x_shop",
+      "settings": {
+        "tenant": "eu"
+      },
+      "kind": "model"
+    },
+    {
+      "op": "set_profile",
+      "profile": "learning",
+      "settings": null,
+      "kind": "node",
+      "label": "Product"
+    },
+    {
+      "op": "set_profile",
+      "profile": "extraction",
+      "settings": {
+        "identity": "global"
+      },
+      "kind": "node",
+      "label": "Customer"
+    },
+    {
+      "op": "set_profile",
+      "profile": "x_audit",
+      "settings": {
+        "logged": true
+      },
+      "kind": "relation",
+      "label": "placed"
+    },
+    {
+      "op": "set_profile",
+      "profile": "x_pii",
+      "settings": {
+        "mask": true
+      },
+      "kind": "node",
+      "label": "Party",
+      "property_name": "email"
+    }
+  ],
+  "expected": {
+    "version": 2,
+    "node_types": [
+      {
+        "label": "Party",
+        "description": "Any person or organization the shop deals with",
+        "properties": [
+          {
+            "name": "name",
+            "description": "Display name"
+          },
+          {
+            "name": "email",
+            "profiles": {
+              "x_pii": {
+                "mask": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "label": "Customer",
+        "description": "A party that has placed at least one order",
+        "parents": [
+          "Party"
+        ],
+        "properties": [
+          {
+            "name": "customer_id",
+            "required": true
+          },
+          {
+            "name": "tier",
+            "values": [
+              "standard",
+              "gold",
+              "platinum"
+            ]
+          },
+          {
+            "name": "email",
+            "description": "The billing address",
+            "required": true
+          }
+        ],
+        "key": [
+          "customer_id"
+        ],
+        "iri": "https://example.org/shop#Customer",
+        "profiles": {
+          "extraction": {
+            "identity": "global"
+          }
+        },
+        "relation_restrictions": [
+          {
+            "relation": "placed",
+            "min_count": 1
+          }
+        ]
+      },
+      {
+        "label": "Supplier",
+        "description": "A party the shop buys from",
+        "parents": [
+          "Party"
+        ]
+      },
+      {
+        "label": "Order",
+        "description": "A purchase a customer made",
+        "properties": [
+          {
+            "name": "order_id",
+            "required": true
+          },
+          {
+            "name": "total",
+            "type": "decimal",
+            "minimum": 0
+          }
+        ],
+        "key": [
+          "order_id"
+        ]
+      },
+      {
+        "label": "Product",
+        "description": "Something the shop sells",
+        "properties": [
+          {
+            "name": "sku",
+            "required": true
+          },
+          {
+            "name": "weight",
+            "type": "float",
+            "unit": "kg"
+          }
+        ]
+      }
+    ],
+    "relation_types": [
+      {
+        "label": "placed",
+        "description": "The customer placed the order",
+        "start_labels": [
+          "Customer"
+        ],
+        "end_labels": [
+          "Order"
+        ],
+        "properties": [
+          {
+            "name": "at",
+            "type": "datetime"
+          }
+        ],
+        "profiles": {
+          "x_audit": {
+            "logged": true
+          }
+        }
+      },
+      {
+        "label": "placed_by",
+        "description": "The order was placed by the customer",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Customer"
+        ],
+        "inverse_of": "placed"
+      },
+      {
+        "label": "contains",
+        "description": "The order contains the product",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      },
+      {
+        "label": "supplies",
+        "description": "The supplier supplies the product",
+        "start_labels": [
+          "Supplier"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      }
+    ],
+    "profiles": {
+      "conversation": {
+        "speaker": "Party",
+        "other_person": "Customer"
+      },
+      "x_shop": {
+        "tenant": "eu"
+      }
+    },
+    "individuals": [
+      {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "GIFT"
+        }
+      },
+      {
+        "id": "house_brand",
+        "type": "Supplier",
+        "properties": {
+          "name": "House brand"
+        },
+        "relations": {
+          "supplies": [
+            "gift_card"
+          ]
+        }
+      }
+    ]
+  }
+}

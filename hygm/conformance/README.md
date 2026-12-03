@@ -17,6 +17,12 @@ mapping/
 resolved/
   valid/<name>.json              `hygm resolve` of model/valid/<name>.*, byte for byte
   invalid/<code>/<name>.json     a resolved file a reader refuses with error code <code>
+written/<name>.json              model/valid/<name>.* written back, byte for byte
+evolution/
+  models/<name>.model.yaml       the models the evolution fixtures change; not fixtures themselves
+  apply/valid/<name>.json        a model, operations, and the model they make, written back
+  apply/invalid/<code>/<name>.json  a model and operations refused with error code <code>
+  diff/<name>.json               two models and the operations that turn the first into the second
 ```
 
 - Each invalid fixture holds exactly one problem, so its directory names the
@@ -59,9 +65,33 @@ resolved/
   `unknown_version`, `unknown_key`, `unknown_type`. `hygm resolve ... --check`
   keeps the valid outputs current in CI.
 
-hygm runs them in `tests/test_conformance.py` (models),
+- Every model fixture under `model/valid/` has its written form under
+  `written/`, with the same name and a `.json` suffix: what
+  `hygm convert model/valid/<name>.yaml written/<name>.json` writes. A
+  writer writes those bytes, and reading them back (with `imports` resolved
+  from the model fixture's own directory) gives the same model.
+
+- An evolution fixture names its model by a path relative to itself, into
+  `evolution/models/`. A `set_imports` path is relative to that model, as
+  its own `imports` are, since it ends up in the written model.
+- An `apply/valid` fixture holds `model`, `operations` and `expected`.
+  Applying the operations writes `expected` byte for byte (two-space
+  indented JSON, as `written/`), and each operation, read and written
+  again, is the same JSON, key order included: the operations are in their
+  canonical form. `hygm apply <model> <operations.json>` prints `expected`.
+- An `apply/invalid/<code>` fixture holds `model` and `operations`; reading
+  or applying the operations is refused with `<code>`, whichever step
+  finds it. `apply` validates only the result, so these include results
+  that fail the model's own gate (`unknown_parent`, `undeclared_endpoint`).
+- A `diff` fixture holds `a`, `b` and `operations`: `diff(a, b)` finds
+  exactly those operations, written as JSON, and applying them to `a`
+  gives `b`.
+
+hygm runs them in `tests/test_conformance.py` (models and their written forms),
+`tests/test_evolution_conformance.py` (evolution),
 `tests/test_mapping_conformance.py` (mappings) and `tests/test_resolved.py`
 (the resolved form).
-The Rust crate in [`../rust/`](../rust/) runs the model fixtures and the
-valid resolved outputs in `tests/conformance.rs`, so a fixture change fails
+The Rust crate in [`../rust/`](../rust/) runs the model fixtures, the
+valid resolved outputs and the written forms in `tests/conformance.rs`, and
+the evolution fixtures in `tests/evolution.rs`, so a fixture change fails
 whichever implementation hasn't followed it.

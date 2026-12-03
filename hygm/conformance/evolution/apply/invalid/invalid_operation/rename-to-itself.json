@@ -1,0 +1,10 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_node_type",
+      "label": "Order",
+      "to": "Order"
+    }
+  ]
+}

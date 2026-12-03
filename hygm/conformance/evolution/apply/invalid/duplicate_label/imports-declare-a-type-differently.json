@@ -1,0 +1,63 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_imports",
+      "imports": [
+        {
+          "path": "base.model.yaml"
+        },
+        {
+          "path": "base-other.model.yaml"
+        }
+      ]
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Thing",
+        "description": "Anything the catalog lists",
+        "properties": [
+          {
+            "name": "title",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "op": "add_relation_type",
+      "relation_type": {
+        "label": "related_to",
+        "description": "Two things are related",
+        "start_labels": [
+          "Thing"
+        ],
+        "end_labels": [
+          "Thing"
+        ]
+      }
+    },
+    {
+      "op": "order_node_types",
+      "labels": [
+        "Thing",
+        "Party",
+        "Customer",
+        "Supplier",
+        "Order",
+        "Product"
+      ]
+    },
+    {
+      "op": "order_relation_types",
+      "labels": [
+        "related_to",
+        "placed",
+        "placed_by",
+        "contains",
+        "supplies"
+      ]
+    }
+  ]
+}

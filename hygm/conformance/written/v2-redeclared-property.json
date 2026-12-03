@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "node_types": [
+    {
+      "label": "Party",
+      "description": "a party",
+      "properties": [
+        {
+          "name": "email",
+          "description": "any address"
+        }
+      ]
+    },
+    {
+      "label": "Customer",
+      "description": "a customer",
+      "parents": [
+        "Party"
+      ],
+      "properties": [
+        {
+          "name": "email",
+          "description": "the billing address",
+          "required": true
+        }
+      ],
+      "key": [
+        "email"
+      ]
+    }
+  ]
+}

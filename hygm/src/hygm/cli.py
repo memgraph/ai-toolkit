@@ -1,26 +1,29 @@
-"""The `hygm` command line: validate, lint, convert, diff and resolve model files (docs/contract.md, 9.1).
+"""The `hygm` command line: validate, lint, convert, diff, apply and resolve model files (docs/contract.md, 9.1).
 
 A model file is read by its suffix: `.yaml`, `.yml` and `.json` as hygm model
 files, anything else as OWL in a serialization rdflib reads. The exit code is
-1 when a model fails validation or `resolve --check` finds its output stale;
-lint findings never fail a run, and a usage problem (a missing file, an
-unknown suffix to write) exits 2.
+1 when a model fails validation, an operation `apply` reads doesn't apply, or
+`resolve --check` finds its output stale; lint findings never fail a run, and
+a usage problem (a missing file, an unknown suffix to write) exits 2.
 """
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
 from .errors import ModelError
-from .evolution import diff, operation_to_mapping
+from .evolution import apply, diff, operation_from_mapping, operation_to_mapping
+from .format import model_to_json
 from .lint import lint_model
 from .resolved import resolved_to_json
 from .strategies import DEFAULT_BASE, ManualStrategy, OwlImportStrategy, model_to_mapping, model_to_owl
-from .types import HygmModel
+from .types import HygmModel, Import
 
 _MODEL_FILES = (".yaml", ".yml", ".json")
 
@@ -48,7 +51,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hygm", description="Validate, lint, convert, diff and resolve hygm models.")
+    parser = argparse.ArgumentParser(
+        prog="hygm", description="Validate, lint, convert, diff, apply and resolve hygm models."
+    )
     commands = parser.add_subparsers(required=True, metavar="command")
 
     validate = commands.add_parser("validate", help="check a model file; exit 1 if it is invalid")
@@ -70,6 +75,14 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("a", type=Path)
     compare.add_argument("b", type=Path)
     compare.set_defaults(run=_diff)
+
+    change = commands.add_parser("apply", help="apply a JSON list of operations to a model and write the result")
+    change.add_argument("model", type=Path)
+    change.add_argument("operations", type=Path, help="a JSON list of operations, as `hygm diff` prints")
+    change.add_argument(
+        "-o", "--output", type=Path, help="the model file to write, .json or .yaml (default: JSON on standard output)"
+    )
+    change.set_defaults(run=_apply)
 
     resolve = commands.add_parser("resolve", help="write a valid model in the resolved form, as JSON")
     resolve.add_argument("file", type=Path)
@@ -107,11 +120,11 @@ def _lint(args: argparse.Namespace) -> int:
 
 
 def _convert(args: argparse.Namespace) -> int:
-    model, suffix = _load(args.input), args.output.suffix
+    model, suffix = _rebased(_load(args.input), args.input, args.output), args.output.suffix
     if suffix in (".yaml", ".yml"):
         text = yaml.safe_dump(model_to_mapping(model), sort_keys=False, allow_unicode=True)
     elif suffix == ".json":
-        text = json.dumps(model_to_mapping(model), indent=2, ensure_ascii=False) + "\n"
+        text = model_to_json(model)
     elif suffix in _OWL_FORMATS:
         text = model_to_owl(model, format=_OWL_FORMATS[suffix], base=args.base)
     else:
@@ -125,6 +138,56 @@ def _diff(args: argparse.Namespace) -> int:
     operations = diff(_load(args.a), _load(args.b))
     print(json.dumps([operation_to_mapping(op) for op in operations], indent=2, ensure_ascii=False))
     return 0
+
+
+def _apply(args: argparse.Namespace) -> int:
+    model = _load(args.model)
+    if args.model.suffix not in _MODEL_FILES:
+        raise _UsageError(f"{args.model}: apply changes a model file ({', '.join(_MODEL_FILES)}), not OWL")
+    if not args.operations.is_file():
+        raise _UsageError(f"{args.operations}: no such file")
+    try:
+        raw = json.loads(args.operations.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ModelError("invalid_format", f"{args.operations} is not JSON: {e}") from e
+    if not isinstance(raw, list):
+        raise ModelError("invalid_format", f"{args.operations} must hold a JSON list of operations")
+    # `set_imports` paths are relative to the model file, as its own `imports` are.
+    resolver = ManualStrategy().resolver(args.model)
+    operations = [operation_from_mapping(op, f"{args.operations}[{i}]", resolver) for i, op in enumerate(raw)]
+    changed = _rebased(apply(model, operations), args.model, args.output)
+    if args.output is None or args.output.suffix == ".json":
+        text = model_to_json(changed)
+    elif args.output.suffix in (".yaml", ".yml"):
+        text = yaml.safe_dump(model_to_mapping(changed), sort_keys=False, allow_unicode=True)
+    else:
+        raise _UsageError(f"{args.output}: can't tell the format from {args.output.suffix!r}; use .json or .yaml")
+    if args.output is None:
+        sys.stdout.write(text)
+    else:
+        args.output.write_text(text, encoding="utf-8")
+    return 0
+
+
+def _rebased(model: HygmModel, source: Path, output: Path | None) -> HygmModel:
+    """`model`, read from `source`, with each relative import path naming the same file from `output`'s directory.
+
+    An import path is relative to the file that names it (4.12), so a model
+    written to another directory would otherwise import whatever sits beside
+    the new file. Written to stdout, the paths stay relative to `source`.
+    """
+    if output is None or not model.imports:
+        return model
+    here, there = source.resolve().parent, output.resolve().parent
+    if here == there:
+        return model
+
+    def rebased(item: Import) -> Import:
+        if Path(item.path).is_absolute():
+            return item
+        return replace(item, path=Path(os.path.relpath(here / item.path, there)).as_posix())
+
+    return replace(model, imports=tuple(rebased(i) for i in model.imports))
 
 
 def _resolve(args: argparse.Namespace) -> int:

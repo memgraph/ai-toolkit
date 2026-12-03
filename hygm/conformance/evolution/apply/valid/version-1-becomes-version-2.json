@@ -1,0 +1,50 @@
+{
+  "model": "../../models/legacy.model.yaml",
+  "operations": [
+    {
+      "op": "add_property",
+      "kind": "node",
+      "label": "City",
+      "property": {
+        "name": "population",
+        "type": "integer"
+      }
+    }
+  ],
+  "expected": {
+    "version": 2,
+    "node_types": [
+      {
+        "label": "Person",
+        "description": "A person",
+        "profiles": {
+          "extraction": {
+            "identity": "global"
+          }
+        }
+      },
+      {
+        "label": "City",
+        "description": "A city",
+        "properties": [
+          {
+            "name": "population",
+            "type": "integer"
+          }
+        ]
+      }
+    ],
+    "relation_types": [
+      {
+        "label": "lives_in",
+        "description": "The person lives in the city",
+        "start_labels": [
+          "Person"
+        ],
+        "end_labels": [
+          "City"
+        ]
+      }
+    ]
+  }
+}

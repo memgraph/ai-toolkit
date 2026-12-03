@@ -1,0 +1,11 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_endpoints",
+      "label": "ships",
+      "start_labels": [],
+      "end_labels": []
+    }
+  ]
+}

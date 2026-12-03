@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_profile",
+      "profile": "conversation",
+      "settings": {
+        "speaker": "a person"
+      },
+      "kind": "model"
+    }
+  ]
+}

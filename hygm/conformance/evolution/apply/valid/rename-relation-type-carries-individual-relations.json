@@ -1,0 +1,184 @@
+{
+  "model": "../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_relation_type",
+      "label": "supplies",
+      "to": "provides"
+    }
+  ],
+  "expected": {
+    "version": 2,
+    "node_types": [
+      {
+        "label": "Party",
+        "description": "Any person or organization the shop deals with",
+        "properties": [
+          {
+            "name": "name",
+            "description": "Display name"
+          },
+          {
+            "name": "email"
+          }
+        ]
+      },
+      {
+        "label": "Customer",
+        "description": "A party that has placed at least one order",
+        "parents": [
+          "Party"
+        ],
+        "properties": [
+          {
+            "name": "customer_id",
+            "required": true
+          },
+          {
+            "name": "tier",
+            "values": [
+              "standard",
+              "gold",
+              "platinum"
+            ]
+          },
+          {
+            "name": "email",
+            "description": "The billing address",
+            "required": true
+          }
+        ],
+        "key": [
+          "customer_id"
+        ],
+        "iri": "https://example.org/shop#Customer",
+        "relation_restrictions": [
+          {
+            "relation": "placed",
+            "min_count": 1
+          }
+        ]
+      },
+      {
+        "label": "Supplier",
+        "description": "A party the shop buys from",
+        "parents": [
+          "Party"
+        ]
+      },
+      {
+        "label": "Order",
+        "description": "A purchase a customer made",
+        "properties": [
+          {
+            "name": "order_id",
+            "required": true
+          },
+          {
+            "name": "total",
+            "type": "decimal",
+            "minimum": 0
+          }
+        ],
+        "key": [
+          "order_id"
+        ]
+      },
+      {
+        "label": "Product",
+        "description": "Something the shop sells",
+        "properties": [
+          {
+            "name": "sku",
+            "required": true
+          },
+          {
+            "name": "weight",
+            "type": "float",
+            "unit": "kg"
+          }
+        ],
+        "profiles": {
+          "learning": {
+            "protected": true
+          }
+        }
+      }
+    ],
+    "relation_types": [
+      {
+        "label": "placed",
+        "description": "The customer placed the order",
+        "start_labels": [
+          "Customer"
+        ],
+        "end_labels": [
+          "Order"
+        ],
+        "properties": [
+          {
+            "name": "at",
+            "type": "datetime"
+          }
+        ]
+      },
+      {
+        "label": "placed_by",
+        "description": "The order was placed by the customer",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Customer"
+        ],
+        "inverse_of": "placed"
+      },
+      {
+        "label": "contains",
+        "description": "The order contains the product",
+        "start_labels": [
+          "Order"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      },
+      {
+        "label": "provides",
+        "description": "The supplier supplies the product",
+        "start_labels": [
+          "Supplier"
+        ],
+        "end_labels": [
+          "Product"
+        ]
+      }
+    ],
+    "profiles": {
+      "conversation": {
+        "speaker": "Customer"
+      }
+    },
+    "individuals": [
+      {
+        "id": "gift_card",
+        "type": "Product",
+        "properties": {
+          "sku": "GIFT"
+        }
+      },
+      {
+        "id": "house_brand",
+        "type": "Supplier",
+        "properties": {
+          "name": "House brand"
+        },
+        "relations": {
+          "provides": [
+            "gift_card"
+          ]
+        }
+      }
+    ]
+  }
+}

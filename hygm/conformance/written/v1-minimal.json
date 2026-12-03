@@ -1,0 +1,10 @@
+{
+  "entity_types": [
+    {
+      "label": "Thing",
+      "description": "anything",
+      "identity": "chunk"
+    }
+  ],
+  "relation_types": []
+}

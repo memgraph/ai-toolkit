@@ -1,0 +1,10 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "merge_relation_types",
+      "label": "placed",
+      "into": "placed"
+    }
+  ]
+}
