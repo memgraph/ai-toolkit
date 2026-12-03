@@ -159,7 +159,8 @@ def test_a_model_written_to_another_directory_still_imports_the_same_file(tmp_pa
 
     assert main(argv) == 0
     assert json.loads(out.read_text())["imports"] == [{"path": "../src/base.yaml"}]
-    assert ManualStrategy().create_model(out).node_type("Thing").description == "anything"
+    thing = ManualStrategy().create_model(out).node_type("Thing")
+    assert thing is not None and thing.description == "anything"
 
 
 def test_apply_exits_1_with_the_code_when_an_operation_doesnt_apply(tmp_path, capsys):
