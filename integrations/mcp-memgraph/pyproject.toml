@@ -1,7 +1,7 @@
 [project]
 name = "mcp-memgraph"
-version = "0.4.2"
-description = "MCP integration and utilities for Memgraph MCP server"
+version = "0.4.3"
+description = "MCP server for Memgraph: run Cypher queries, explore the graph schema and switch databases"
 readme = "README.md"
 requires-python = ">=3.10"
 
@@ -44,7 +44,9 @@ test = [
 mcp-memgraph = "mcp_memgraph.main:main"
 
 [project.urls]
-"Homepage" = "https://github.com/memgraph/ai-toolkit"
+"Homepage" = "https://memgraph.com"
+"Documentation" = "https://memgraph.com/docs/ai-ecosystem/mcp"
+"Repository" = "https://github.com/memgraph/ai-toolkit"
 "Source" = "https://github.com/memgraph/ai-toolkit/tree/main/integrations/mcp-memgraph"
 "Issues" = "https://github.com/memgraph/ai-toolkit/issues"
 
