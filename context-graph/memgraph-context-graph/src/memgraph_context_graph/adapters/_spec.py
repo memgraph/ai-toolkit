@@ -195,12 +195,18 @@ class SpecAdapter(RuntimeAdapter):
         return build_hooks_config(self.SPEC, command)
 
     def handle_payload(self, payload: dict[str, Any]) -> list[Event]:
-        """Translate and emit every event described by *payload*."""
+        """Translate and emit every event described by *payload*.
+
+        A payload naming no session (and no ``session_id`` given to the adapter)
+        emits nothing: every event joins on its session, so it has nowhere to go.
+        """
         rule = self.SPEC.rules.get(self.SPEC.event_name(payload))
         if rule is None or not self.SPEC.foreign_payload_keys.isdisjoint(payload):
             return []
 
         session_id = self._session_id or self._resolve_session_id(payload)
+        if not session_id:
+            return []
         context = EventContext(
             spec=self.SPEC,
             payload=payload,
@@ -215,8 +221,9 @@ class SpecAdapter(RuntimeAdapter):
 
     def _resolve_session_id(self, payload: dict[str, Any]) -> str:
         for key in self.SPEC.fields.session_id:
-            if payload.get(key) is not None:
-                return str(payload[key])
+            value = payload.get(key)
+            if value is not None and str(value):
+                return str(value)
         return ""
 
 

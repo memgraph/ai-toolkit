@@ -289,6 +289,18 @@ def test_stop_without_a_reply_records_only_the_turn_end():
     assert [event.event_type for event in rec.events] == [EventType.TURN_END]
 
 
+def test_payload_without_a_session_id_emits_nothing():
+    link = AgentLink()
+    rec = _RecordingConnector()
+    link.add_connector(rec)
+    adapter = ClaudeCodeHooksAdapter(link)
+    tool_call = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "echo ok"}}
+
+    assert adapter.handle_payload({**tool_call, "session_id": ""}) == []
+    assert adapter.handle_payload(tool_call) == []
+    assert rec.events == []
+
+
 def test_build_hooks_config_uses_command_for_supported_hooks():
     config = PLUGIN.build_hooks_config("python hook.py")
 
