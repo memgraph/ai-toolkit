@@ -2,6 +2,7 @@
 
 import json
 import textwrap
+import warnings
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from hygm import (
     model_to_owl,
     validate_model,
 )
+from hygm.strategies.owl import _local_location
 
 VALID = Path(__file__).parent.parent / "conformance" / "model" / "valid"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -263,3 +265,23 @@ def test_a_missing_import_is_an_unknown_model_and_a_cycle_an_import_cycle(tmp_pa
         with pytest.raises(ModelError) as raised:
             OwlImportStrategy().create_model(tmp_path / name)
         assert raised.value.codes == (code,)
+
+
+@pytest.mark.parametrize(
+    ("iri", "path"),
+    [
+        ("file:///C:/work/food.ttl", r"C:\work\food.ttl"),
+        ("file://localhost/C:/work/food.ttl", r"C:\work\food.ttl"),
+        ("file:///C:/my%20work/food.ttl", r"C:\my work\food.ttl"),
+        ("file://server/share/food.ttl", r"\\server\share\food.ttl"),
+        ("C:/work/food.ttl", "C:/work/food.ttl"),
+        ("food.ttl", "food.ttl"),
+        ("http://www.w3.org/2004/02/skos/core", None),
+    ],
+)
+def test_an_import_iri_names_the_windows_file_it_points_at(iri, path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        nturl2path = pytest.importorskip("nturl2path")
+
+    assert _local_location(iri, nturl2path.url2pathname) == path

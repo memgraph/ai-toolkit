@@ -8,10 +8,13 @@ along and ignore.
 
 import json
 import os
+import re
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 from ..errors import ModelError
 from ..format import check_profile, property_from_mapping
@@ -693,12 +696,30 @@ class _Importer:
         return _read(source=path, data=None, format=None, importing=importing)
 
 
+_DRIVE_PATH = re.compile(r"[A-Za-z]:[/\\]")
+
+
 def _local_path(iri: str) -> Path | None:
+    """The file an `owl:imports` IRI names, or None for a web IRI."""
+    location = _local_location(iri, url2pathname)
+    return None if location is None else Path(location)
+
+
+def _local_location(iri: str, to_path: Callable[[str], str]) -> str | None:
+    """The file path an IRI names as text, converted by `to_path` (the platform's `url2pathname`).
+
+    A `file:` IRI's host is kept, so a Windows network share stays one. A bare
+    Windows path such as `C:/work/food.ttl` is a path, though `urlparse` reads
+    its drive letter as a scheme.
+    """
+    if _DRIVE_PATH.match(iri):
+        return iri
     parsed = urlparse(iri)
     if parsed.scheme == "file":
-        return Path(unquote(parsed.path))
+        host = "" if parsed.netloc in ("", "localhost") else parsed.netloc
+        return to_path(f"//{host}{parsed.path}" if host else parsed.path)
     if not parsed.scheme:
-        return Path(iri)
+        return iri
     return None
 
 
