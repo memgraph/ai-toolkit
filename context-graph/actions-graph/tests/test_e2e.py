@@ -950,3 +950,78 @@ def test_a_tool_event_delivered_twice_is_stored_once(graph: ActionsGraph):
     ]
     rows = graph._db.query("MATCH (:ToolCall)-[f:FOLLOWED_BY]->(:ToolResult) RETURN count(f) AS n")
     assert rows[0]["n"] == 1
+
+
+def _chain(graph: ActionsGraph, session_id: str) -> list[str]:
+    """The session's FOLLOWED_BY chain from its head, asserting it is one unbroken line over every action."""
+    rows = graph.db.query(
+        """
+        MATCH (:Session {session_id: $sid})-[:HAS_ACTION]->(a:Action)
+        OPTIONAL MATCH (a)-[:FOLLOWED_BY]->(next:Action)
+        OPTIONAL MATCH (prev:Action)-[:FOLLOWED_BY]->(a)
+        RETURN a.action_id AS id, collect(DISTINCT next.action_id) AS nexts, count(DISTINCT prev) AS prevs
+        """,
+        params={"sid": session_id},
+    )
+    nexts = {row["id"]: row["nexts"] for row in rows}
+    assert all(len(after) <= 1 for after in nexts.values()), f"the chain forks: {nexts}"
+    heads = [row["id"] for row in rows if row["prevs"] == 0]
+    assert len(heads) == 1, f"expected one head, got {heads}"
+    chain = [heads[0]]
+    while nexts[chain[-1]]:
+        chain.append(nexts[chain[-1]][0])
+    assert len(chain) == len(rows), f"the chain misses actions: {chain} of {sorted(nexts)}"
+    return chain
+
+
+def _tool_call(session_id: str, name: str, timestamp: str) -> ToolCall:
+    return ToolCall(action_id=name, session_id=session_id, tool_name="Bash", tool_input={}, timestamp=timestamp)
+
+
+@pytest.mark.parametrize(
+    "arrival",
+    [["t1", "t3", "t2"], ["t2", "t3", "t1"], ["t3", "t2", "t1"]],
+    ids=["middle-arrives-last", "first-arrives-last", "reverse"],
+)
+def test_followed_by_orders_actions_by_timestamp_not_arrival(graph: ActionsGraph, arrival: list[str]):
+    """A hook that runs in the background (async PostToolUse) writes after the next call's hook."""
+    graph.create_session(Session(session_id="late-session"))
+    stamps = {"t1": "2026-12-09T10:00:01+00:00", "t2": "2026-12-09T10:00:02+00:00", "t3": "2026-12-09T10:00:03+00:00"}
+
+    for name in arrival:
+        # A fresh graph per event, like one hook subprocess per event.
+        ActionsGraph().record_action(_tool_call("late-session", name, stamps[name]))
+
+    assert _chain(graph, "late-session") == ["t1", "t2", "t3"]
+
+
+def test_followed_by_keeps_arrival_order_for_equal_timestamps(graph: ActionsGraph):
+    graph.create_session(Session(session_id="tie-session"))
+    for name in ("b", "a", "c"):
+        graph.record_action(_tool_call("tie-session", name, "2026-12-09T10:00:00+00:00"))
+
+    assert _chain(graph, "tie-session") == ["b", "a", "c"]
+
+
+def test_concurrent_actions_form_one_chain_in_timestamp_order():
+    """Parallel tool calls run their hooks at once, each its own process and connection."""
+    import threading
+
+    setup_graph = ActionsGraph()
+    setup_graph.clear()
+    setup_graph.create_session(Session(session_id="parallel-session"))
+    names = [f"call-{index:02d}" for index in range(12)]
+
+    def record(index: int) -> None:
+        ActionsGraph().record_action(
+            _tool_call("parallel-session", names[index], f"2026-12-09T10:00:{index:02d}+00:00")
+        )
+
+    threads = [threading.Thread(target=record, args=(index,)) for index in reversed(range(len(names)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert _chain(setup_graph, "parallel-session") == names
+    setup_graph.clear()

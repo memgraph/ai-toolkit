@@ -39,6 +39,12 @@ if TYPE_CHECKING:
 #: so the runtime killed it before the failure could be logged (#378).
 HOOK_CONNECT_TIMEOUT = 5.0
 
+#: Seconds before a hook retries a write Memgraph aborted as conflicting with another hook's. Parallel tool
+#: calls run their hooks at once, and their writes into one session take turns (actions-graph's FOLLOWED_BY
+#: chain); the driver's own 1 s first delay added a second to a synchronous hook for each turn it waited.
+#: ``initial_retry_delay`` is a setting of the driver's workspace config, not of its documented API.
+HOOK_RETRY_DELAY = 0.05
+
 #: Seconds a hook runs before it logs where it was stuck, answers the runtime, and exits, for the 30 s hook
 #: timeout our plugins declare. A query waiting on Memgraph's storage access never raises, so without a deadline
 #: of its own the hook is killed at the runtime's timeout and nothing is logged.
@@ -143,7 +149,10 @@ def connector_name(connector: GraphConnector) -> str:
 def _hook_memgraph(memgraph_env: dict[str, str]) -> Memgraph:
     from memgraph_toolbox.api.memgraph import Memgraph
 
-    return Memgraph(**memgraph_kwargs(memgraph_env), driver_config={"connection_timeout": HOOK_CONNECT_TIMEOUT})
+    return Memgraph(
+        **memgraph_kwargs(memgraph_env),
+        driver_config={"connection_timeout": HOOK_CONNECT_TIMEOUT, "initial_retry_delay": HOOK_RETRY_DELAY},
+    )
 
 
 def setup_connector_schemas(connector_names: Iterable[str], *, memgraph_env: dict[str, str] | None = None) -> None:

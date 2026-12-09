@@ -284,6 +284,22 @@ def test_a_blackholed_memgraph_fails_inside_the_hook_timeout(monkeypatch, tmp_pa
     assert [line["stage"] for line in _lines(_capture_log_in_tmp)] == ["connect"]
 
 
+def test_the_hook_client_retries_a_conflicting_write_after_a_short_delay():
+    """Parallel tool calls' hooks take turns writing one session; the driver's 1 s first retry delay was per turn.
+
+    ``initial_retry_delay`` isn't in the driver's documented API, so this guards that it is still read.
+    """
+    from memgraph_context_graph.hooks.runner import HOOK_RETRY_DELAY, _hook_memgraph
+    from memgraph_toolbox.api.memgraph import MEMGRAPH_ENV_DEFAULTS
+
+    db = _hook_memgraph(dict(MEMGRAPH_ENV_DEFAULTS))
+    try:
+        # The driver keeps its session defaults on a private attribute; no public accessor exists.
+        assert db.driver._default_workspace_config.initial_retry_delay == HOOK_RETRY_DELAY
+    finally:
+        db.close()
+
+
 def test_a_hook_blocked_past_its_deadline_answers_and_logs_where(tmp_path):
     """A query waiting on Memgraph's storage never raises, so the runtime killed the hook at its timeout, unlogged.
 
