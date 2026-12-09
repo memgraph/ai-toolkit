@@ -228,6 +228,19 @@ another package's class over a hand-rolled fake standing in for it (e.g.
 don't fake `ActionsGraph` inside `sessions-graph`'s tests) — a fake can
 silently drift from the real shape as that package evolves.
 
+## PR and issue conventions
+
+The first line of every PR and issue body, above `Closes #N` and any
+template, is a TL;DR: one sentence that says what we are changing, how, and
+why, so a teammate who reads nothing else knows what it is and whether it
+matters to them. Write it in the words of the product and the problem, not of
+types, functions or files, and rewrite it when the PR's scope changes:
+
+```markdown
+**TL;DR:** Hooks stop waiting on Memgraph while Claude Code runs a tool, so a
+slow or unreachable graph no longer makes every tool call feel sluggish.
+```
+
 ## Commit conventions
 
 Subject line is `<package>: <imperative, lowercase summary> (#PR)`, e.g.
