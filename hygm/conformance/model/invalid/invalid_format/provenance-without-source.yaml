@@ -1,0 +1,5 @@
+version: 2
+node_types:
+  - label: Customer
+    description: a customer
+    provenance: {by: hygm catalog, confidence: 0.5}

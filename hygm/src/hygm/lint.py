@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .reserved_words import GQL_RESERVED_WORDS
-from .types import CASES, HygmModel, Property, RelationType
+from .types import CASES, HygmModel, NodeType, Property, RelationType
 
 Severity = Literal["warning", "info"]
 
@@ -389,6 +389,30 @@ def _missing_description(m: _Model) -> Iterator[Finding]:
             )
 
 
+def _unreviewed(m: _Model) -> Iterator[Finding]:
+    tracked: list[tuple[str, NodeType | RelationType | Property]] = []
+    for node in m.model.node_types:
+        tracked.append((_node(node.label), node))
+        tracked += [(f"property:{node.label}.{p.name}", p) for p in node.properties]
+    for relation in m.model.relation_types:
+        tracked.append((f"relation:{relation.label}", relation))
+        tracked += [(f"relation_property:{relation.label}.{p.name}", p) for p in relation.properties]
+    for element, item in tracked:
+        provenance = item.provenance
+        # A Modeler's own fact needs no one else to confirm it.
+        if provenance is None or provenance.reviewed or provenance.source == "modeler":
+            continue
+        by = f" by {provenance.by}" if provenance.by else ""
+        confidence = f", confidence {provenance.confidence:g}" if provenance.confidence is not None else ""
+        yield Finding(
+            "unreviewed",
+            "warning",
+            element,
+            f"{element.split(':', 1)[1]!r} came from {provenance.source}{by}{confidence} and no one has reviewed it",
+            "confirm it and set `provenance.reviewed: true`, or correct it",
+        )
+
+
 def _no_competency_questions(m: _Model) -> Iterator[Finding]:
     if m.model.ontology is None or not m.model.ontology.competency_questions:
         yield Finding(
@@ -430,6 +454,7 @@ _CHECKS: tuple[Callable[[_Model], Iterator[Finding]], ...] = (
     _reserved_word,
     _sibling_naming,
     _missing_description,
+    _unreviewed,
     _no_competency_questions,
     _unused_type,
     _inverse_not_declared,

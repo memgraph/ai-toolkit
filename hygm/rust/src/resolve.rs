@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 use crate::error::ModelError;
 use crate::json::{to_python_json, Json};
 use crate::types::{
-    Individual, Model, Names, NodeType, Ontology, Profiles, Property, RelationRestriction, RelationType, Side,
+    Individual, Model, Names, NodeType, Ontology, Profiles, Property, Provenance, RelationRestriction, RelationType,
+    Side,
 };
 use crate::validation::validate_model;
 
@@ -66,13 +67,72 @@ pub(crate) fn strings(items: &[String]) -> Value {
     items.iter().map(|s| Value::from(s.as_str())).collect()
 }
 
-pub(crate) fn names(out: &mut Map<String, Value>, synonyms: &[String], names: &Names) {
-    if !synonyms.is_empty() {
-        out.insert("synonyms".into(), strings(synonyms));
+/// What names a type or property beyond its label: `synonyms`, `names`, `aliases` and `provenance`, empty ones left out.
+pub(crate) struct Naming<'a> {
+    pub synonyms: &'a [String],
+    pub names: &'a Names,
+    pub aliases: &'a [String],
+    pub provenance: Option<&'a Provenance>,
+}
+
+/// The [`Naming`] of a node type, relation type or property.
+pub(crate) fn naming<T: Named>(item: &T) -> Naming<'_> {
+    item.naming()
+}
+
+pub(crate) trait Named {
+    fn naming(&self) -> Naming<'_>;
+}
+
+macro_rules! named {
+    ($($kind:ty),*) => {$(
+        impl Named for $kind {
+            fn naming(&self) -> Naming<'_> {
+                Naming {
+                    synonyms: &self.synonyms,
+                    names: &self.names,
+                    aliases: &self.aliases,
+                    provenance: self.provenance.as_ref(),
+                }
+            }
+        }
+    )*};
+}
+
+named!(NodeType, RelationType, Property);
+
+pub(crate) fn names(out: &mut Map<String, Value>, naming: Naming<'_>) {
+    if !naming.synonyms.is_empty() {
+        out.insert("synonyms".into(), strings(naming.synonyms));
     }
-    if !names.is_empty() {
-        out.insert("names".into(), names.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect());
+    if !naming.names.is_empty() {
+        out.insert("names".into(), naming.names.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect());
     }
+    if !naming.aliases.is_empty() {
+        out.insert("aliases".into(), strings(naming.aliases));
+    }
+    if let Some(provenance) = naming.provenance {
+        out.insert("provenance".into(), provenance_value(provenance));
+    }
+}
+
+/// A `provenance` entry (4.19), unset keys and `reviewed: false` left out.
+pub(crate) fn provenance_value(provenance: &Provenance) -> Value {
+    let mut out = Map::new();
+    out.insert("source".into(), provenance.source.as_str().into());
+    if let Some(by) = &provenance.by {
+        out.insert("by".into(), by.as_str().into());
+    }
+    if let Some(confidence) = provenance.confidence.and_then(serde_json::Number::from_f64) {
+        out.insert("confidence".into(), Value::Number(confidence));
+    }
+    if let Some(version) = provenance.version {
+        out.insert("version".into(), version.into());
+    }
+    if provenance.reviewed {
+        out.insert("reviewed".into(), true.into());
+    }
+    Value::Object(out)
 }
 
 pub(crate) fn profiles(profiles: &Profiles) -> Value {
@@ -177,7 +237,7 @@ fn node(model: &Model, node: &NodeType) -> Value {
     if !node.disjoint_with.is_empty() {
         out.insert("disjoint_with".into(), strings(&node.disjoint_with));
     }
-    names(&mut out, &node.synonyms, &node.names);
+    names(&mut out, naming(node));
     let owners: Vec<&str> = std::iter::once(node.label.as_str()).chain(ancestors.iter().map(String::as_str)).collect();
     let restrictions: Vec<Value> = owners
         .iter()
@@ -256,7 +316,7 @@ fn relation(model: &Model, relation: &RelationType) -> Value {
     if relation.symmetric {
         out.insert("symmetric".into(), true.into());
     }
-    names(&mut out, &relation.synonyms, &relation.names);
+    names(&mut out, naming(relation));
     if !relation.profiles.is_empty() {
         out.insert("profiles".into(), profiles(&relation.profiles));
     }
@@ -299,7 +359,7 @@ fn property(prop: &Property, declared_by: &str) -> Value {
             out.insert(key.into(), value.as_str().into());
         }
     }
-    names(&mut out, &prop.synonyms, &prop.names);
+    names(&mut out, naming(prop));
     if !prop.profiles.is_empty() {
         out.insert("profiles".into(), profiles(&prop.profiles));
     }

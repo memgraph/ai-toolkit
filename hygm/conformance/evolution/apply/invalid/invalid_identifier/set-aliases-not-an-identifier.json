@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_aliases",
+      "kind": "node",
+      "label": "Supplier",
+      "aliases": [
+        "old supplier"
+      ]
+    }
+  ]
+}

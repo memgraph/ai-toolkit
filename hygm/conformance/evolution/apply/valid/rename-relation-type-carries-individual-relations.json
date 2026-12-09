@@ -151,6 +151,9 @@
         ],
         "end_labels": [
           "Product"
+        ],
+        "aliases": [
+          "supplies"
         ]
       }
     ],

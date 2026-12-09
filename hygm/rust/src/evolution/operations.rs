@@ -14,16 +14,16 @@ use crate::json::Json;
 use crate::profiles::Level;
 use crate::reader::{
     check_profile, imports_from_value, individual_from_value, node_type_from_value, ontology_from_value,
-    property_from_value, relation_type_from_value, restriction_from_value, ImportResolver,
+    property_from_value, provenance_from_value, relation_type_from_value, restriction_from_value, ImportResolver,
 };
 use crate::resolve::strings;
 use crate::types::{
-    check_names, identifier, Import, Individual, Names, NodeType, Ontology, Property, RelationRestriction,
+    check_names, identifier, Import, Individual, Names, NodeType, Ontology, Property, Provenance, RelationRestriction,
     RelationType, Settings,
 };
 use crate::writer::{
     imports_to_value, individual_to_value, node_type_to_value, ontology_to_value, property_to_value,
-    relation_type_to_value, restriction_to_value,
+    provenance_to_value, relation_type_to_value, restriction_to_value,
 };
 
 /// Which kind of type an operation changes.
@@ -304,6 +304,27 @@ pub enum Operation {
         /// Its new synonyms.
         synonyms: Vec<String>,
     },
+    /// Set the former labels of the `kind` type `label` (4.19); removing one frees the name for reuse.
+    SetAliases {
+        /// Node or relation type.
+        kind: Kind,
+        /// The type.
+        label: String,
+        /// Its former labels, oldest first.
+        aliases: Vec<String>,
+    },
+    /// Set, or with None clear, where the `kind` type `label` came from (4.19).
+    ///
+    /// A consumer that knows a person confirmed or changed the type sets
+    /// `reviewed`; operations don't know who applies them.
+    SetProvenance {
+        /// Node or relation type.
+        kind: Kind,
+        /// The type.
+        label: String,
+        /// Where it came from; None for a Modeler.
+        provenance: Option<Provenance>,
+    },
     /// Set the display names, by language tag, of the `kind` type `label` (4.13).
     SetNames {
         /// Node or relation type.
@@ -394,6 +415,8 @@ pub enum OpName {
     SetAbstract,
     SetDisjointWith,
     SetSynonyms,
+    SetAliases,
+    SetProvenance,
     SetNames,
     SetRelationRestrictions,
     SetRelationCounts,
@@ -407,7 +430,7 @@ pub enum OpName {
 
 impl OpName {
     /// Every operation, in the contract's order.
-    pub const ALL: [OpName; 35] = [
+    pub const ALL: [OpName; 37] = [
         OpName::AddNodeType,
         OpName::RemoveNodeType,
         OpName::RenameNodeType,
@@ -434,6 +457,8 @@ impl OpName {
         OpName::SetAbstract,
         OpName::SetDisjointWith,
         OpName::SetSynonyms,
+        OpName::SetAliases,
+        OpName::SetProvenance,
         OpName::SetNames,
         OpName::SetRelationRestrictions,
         OpName::SetRelationCounts,
@@ -474,6 +499,8 @@ impl OpName {
             OpName::SetAbstract => "set_abstract",
             OpName::SetDisjointWith => "set_disjoint_with",
             OpName::SetSynonyms => "set_synonyms",
+            OpName::SetAliases => "set_aliases",
+            OpName::SetProvenance => "set_provenance",
             OpName::SetNames => "set_names",
             OpName::SetRelationRestrictions => "set_relation_restrictions",
             OpName::SetRelationCounts => "set_relation_counts",
@@ -515,6 +542,8 @@ impl OpName {
             OpName::SetAbstract => &["label", "abstract"],
             OpName::SetDisjointWith => &["label", "disjoint_with"],
             OpName::SetSynonyms => &["kind", "label", "synonyms"],
+            OpName::SetAliases => &["kind", "label", "aliases"],
+            OpName::SetProvenance => &["kind", "label", "provenance"],
             OpName::SetNames => &["kind", "label", "names"],
             OpName::SetRelationRestrictions => &["label", "relation_restrictions"],
             OpName::SetRelationCounts => &["label", "min_count", "max_count"],
@@ -557,6 +586,8 @@ impl Operation {
             Operation::SetAbstract { .. } => OpName::SetAbstract,
             Operation::SetDisjointWith { .. } => OpName::SetDisjointWith,
             Operation::SetSynonyms { .. } => OpName::SetSynonyms,
+            Operation::SetAliases { .. } => OpName::SetAliases,
+            Operation::SetProvenance { .. } => OpName::SetProvenance,
             Operation::SetNames { .. } => OpName::SetNames,
             Operation::SetRelationRestrictions { .. } => OpName::SetRelationRestrictions,
             Operation::SetRelationCounts { .. } => OpName::SetRelationCounts,
@@ -616,7 +647,12 @@ impl Operation {
             | Operation::SetDescription { kind, label, .. }
             | Operation::SetIri { kind, label, .. }
             | Operation::OrderProperties { kind, label, .. }
-            | Operation::SetSynonyms { kind, label, .. } => identifier(label, kind.role()),
+            | Operation::SetSynonyms { kind, label, .. }
+            | Operation::SetProvenance { kind, label, .. } => identifier(label, kind.role()),
+            Operation::SetAliases { kind, label, aliases } => {
+                identifier(label, kind.role())?;
+                aliases.iter().try_for_each(|alias| identifier(alias, "alias"))
+            }
             Operation::RemoveProperty { kind, label, name } => {
                 identifier(label, kind.role())?;
                 identifier(name, "property name")
@@ -778,6 +814,16 @@ pub fn operation_to_value(operation: &Operation) -> Value {
             put("kind", text(kind.as_str()));
             put("label", text(label));
             put("synonyms", strings(synonyms));
+        }
+        Operation::SetAliases { kind, label, aliases } => {
+            put("kind", text(kind.as_str()));
+            put("label", text(label));
+            put("aliases", strings(aliases));
+        }
+        Operation::SetProvenance { kind, label, provenance } => {
+            put("kind", text(kind.as_str()));
+            put("label", text(label));
+            put("provenance", provenance.as_ref().map_or(Value::Null, provenance_to_value));
         }
         Operation::SetNames { kind, label, names } => {
             put("kind", text(kind.as_str()));
@@ -955,6 +1001,18 @@ fn read_operation(
         OpName::SetSynonyms => {
             let (kind, label, synonyms) = (read.string("kind")?, read.string("label")?, read.strings("synonyms")?);
             Operation::SetSynonyms { kind: Kind::parse(&kind)?, label, synonyms }
+        }
+        OpName::SetAliases => {
+            let (kind, label, aliases) = (read.string("kind")?, read.string("label")?, read.strings("aliases")?);
+            Operation::SetAliases { kind: Kind::parse(&kind)?, label, aliases }
+        }
+        OpName::SetProvenance => {
+            let (kind, label) = (read.string("kind")?, read.string("label")?);
+            let provenance = match read.value("provenance") {
+                Value::Null => None,
+                value => Some(provenance_from_value(value, &read.embedded("provenance"))?),
+            };
+            Operation::SetProvenance { kind: Kind::parse(&kind)?, label, provenance }
         }
         OpName::SetNames => {
             let (kind, label, names) = (read.string("kind")?, read.string("label")?, read.mapping("names")?);

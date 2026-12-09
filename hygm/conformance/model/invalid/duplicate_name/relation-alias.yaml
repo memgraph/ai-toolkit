@@ -1,0 +1,6 @@
+version: 2
+node_types:
+  - {label: Wine, description: a wine}
+relation_types:
+  - {label: pairs_with, description: goes well with, aliases: [matches]}
+  - {label: matches, description: has the same colour}

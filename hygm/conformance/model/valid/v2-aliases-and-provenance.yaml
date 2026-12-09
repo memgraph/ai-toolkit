@@ -1,0 +1,34 @@
+version: 2
+node_types:
+  - label: Party
+    description: Any person or organization the shop deals with
+    properties:
+      - {name: name, aliases: [display_name]}
+      - name: email
+        provenance: {source: llm, by: hygm derivation, confidence: 0.62, version: 3}
+  - label: Account
+    description: A party that has placed at least one order
+    parents: [Party]
+    aliases: [Client, Customer]
+    provenance: {source: catalog, by: hygm catalog 0.4, confidence: 0.9, version: 2, reviewed: true}
+    key: [account_id]
+    properties:
+      - name: account_id
+        required: true
+        aliases: [customer_id]
+        provenance: {source: catalog, by: hygm catalog 0.4}
+      - name: email
+        required: true
+        provenance: {source: modeler, by: ante}
+  - label: Order
+    description: A purchase an account made
+    provenance: {source: owl}
+relation_types:
+  - label: placed
+    description: The account placed the order
+    start_labels: [Account]
+    end_labels: [Order]
+    aliases: [ordered]
+    provenance: {source: export, by: structured2graph, confidence: 1}
+    properties:
+      - {name: placed_at, type: datetime, aliases: [at], provenance: {source: llm, confidence: 0.4}}

@@ -29,6 +29,7 @@ from .operations import (
     RenameProperty,
     RenameRelationType,
     SetAbstract,
+    SetAliases,
     SetDescription,
     SetDisjointWith,
     SetEndpoints,
@@ -42,6 +43,7 @@ from .operations import (
     SetParents,
     SetProfile,
     SetProperty,
+    SetProvenance,
     SetRelationCounts,
     SetRelationRestrictions,
     SetSymmetric,
@@ -185,10 +187,17 @@ def _rename_node_type(model: HygmModel, op: RenameNodeType) -> HygmModel:
     if op.to == op.label:
         raise ModelError("invalid_operation", f"renaming {op.label!r} to itself")
     _free(model, "node", op.to)
-    model = replace(
-        model, node_types=tuple(replace(t, label=op.to) if t.label == op.label else t for t in model.node_types)
-    )
+    model = replace(model, node_types=tuple(_renamed(t, op.to) if t.label == op.label else t for t in model.node_types))
     return _relabel_everywhere(model, op.label, op.to)
+
+
+def _with_alias(aliases: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
+    """`aliases` after renaming `old` to `new`: `old` last, and `new`, a current name again, no longer one (4.19)."""
+    return (*(a for a in aliases if a not in (old, new)), old)
+
+
+def _renamed(owner: Owner, to: str) -> Owner:
+    return replace(owner, label=to, aliases=_with_alias(owner.aliases, owner.label, to))
 
 
 def _merge_node_types(model: HygmModel, op: MergeNodeTypes) -> HygmModel:
@@ -217,7 +226,7 @@ def _rename_relation_type(model: HygmModel, op: RenameRelationType) -> HygmModel
     _free(model, "relation", op.to)
     model = replace(
         model,
-        relation_types=tuple(replace(r, label=op.to) if r.label == op.label else r for r in model.relation_types),
+        relation_types=tuple(_renamed(r, op.to) if r.label == op.label else r for r in model.relation_types),
     )
     return _relation_relabeled(model, op.label, op.to)
 
@@ -282,12 +291,12 @@ def _rename_property(model: HygmModel, op: RenameProperty) -> HygmModel:
     if any(p.name == op.to for p in owner.properties):
         raise ModelError("duplicate_property", f"{op.label!r} already declares property {op.to!r}")
     if isinstance(owner, RelationType):
-        return _with(model, _renamed_property(owner, op.name, op.to))
+        return _with(model, _renamed_property(owner, op.name, op.to, declared=True))
     renamed_in = (op.label, *model.descendants(op.label))
     for label in renamed_in:
         node = _node(model, label)
         node = replace(node, key=tuple(op.to if name == op.name else name for name in node.key))
-        model = _with(model, _renamed_property(node, op.name, op.to))
+        model = _with(model, _renamed_property(node, op.name, op.to, declared=label == op.label))
     individuals = tuple(
         replace(i, properties={op.to if k == op.name else k: v for k, v in i.properties.items()})
         if i.type in renamed_in and op.name in i.properties
@@ -297,8 +306,19 @@ def _rename_property(model: HygmModel, op: RenameProperty) -> HygmModel:
     return replace(model, individuals=individuals)
 
 
-def _renamed_property(owner: Owner, name: str, to: str) -> Owner:
-    return replace(owner, properties=tuple(replace(p, name=to) if p.name == name else p for p in owner.properties))
+def _renamed_property(owner: Owner, name: str, to: str, *, declared: bool) -> Owner:
+    """`owner` with property `name` renamed `to`.
+
+    The declaration gains `name` as an alias. A redeclaration (`declared`
+    False) gains it only if it states aliases of its own; one that doesn't
+    inherits the declaration's.
+    """
+
+    def renamed(prop: Property) -> Property:
+        aliases = _with_alias(prop.aliases, name, to) if declared or prop.aliases else ()
+        return replace(prop, name=to, aliases=aliases)
+
+    return replace(owner, properties=tuple(renamed(p) if p.name == name else p for p in owner.properties))
 
 
 def _set_property(model: HygmModel, op: SetProperty) -> HygmModel:
@@ -369,6 +389,14 @@ def _set_disjoint_with(model: HygmModel, op: SetDisjointWith) -> HygmModel:
 
 def _set_synonyms(model: HygmModel, op: SetSynonyms) -> HygmModel:
     return _with(model, replace(_owner(model, op.kind, op.label), synonyms=op.synonyms))
+
+
+def _set_aliases(model: HygmModel, op: SetAliases) -> HygmModel:
+    return _with(model, replace(_owner(model, op.kind, op.label), aliases=op.aliases))
+
+
+def _set_provenance(model: HygmModel, op: SetProvenance) -> HygmModel:
+    return _with(model, replace(_owner(model, op.kind, op.label), provenance=op.provenance))
 
 
 def _set_names(model: HygmModel, op: SetNames) -> HygmModel:
@@ -472,6 +500,8 @@ _APPLY: dict[type, Callable[[HygmModel, Any], HygmModel]] = {
     SetAbstract: _set_abstract,
     SetDisjointWith: _set_disjoint_with,
     SetSynonyms: _set_synonyms,
+    SetAliases: _set_aliases,
+    SetProvenance: _set_provenance,
     SetNames: _set_names,
     SetRelationRestrictions: _set_relation_restrictions,
     SetRelationCounts: _set_relation_counts,

@@ -77,6 +77,7 @@ fn apply_one(model: &mut Model, operation: &Operation) -> Result<(), ModelError>
             free(model, Kind::Node, to)?;
             for t in model.node_types.iter_mut().filter(|t| t.label == *label) {
                 t.label.clone_from(to);
+                t.aliases = with_alias(&t.aliases, label, to);
             }
             relabel_everywhere(model, label, to);
         }
@@ -105,6 +106,7 @@ fn apply_one(model: &mut Model, operation: &Operation) -> Result<(), ModelError>
             free(model, Kind::Relation, to)?;
             for r in model.relation_types.iter_mut().filter(|r| r.label == *label) {
                 r.label.clone_from(to);
+                r.aliases = with_alias(&r.aliases, label, to);
             }
             relation_relabeled(model, label, to);
         }
@@ -200,6 +202,22 @@ fn apply_one(model: &mut Model, operation: &Operation) -> Result<(), ModelError>
             match &mut owner {
                 Owner::Node(t) => t.synonyms.clone_from(synonyms),
                 Owner::Relation(r) => r.synonyms.clone_from(synonyms),
+            }
+            owner.put(model);
+        }
+        Operation::SetAliases { kind, label, aliases } => {
+            let mut owner = owner(model, *kind, label)?;
+            match &mut owner {
+                Owner::Node(t) => t.aliases.clone_from(aliases),
+                Owner::Relation(r) => r.aliases.clone_from(aliases),
+            }
+            owner.put(model);
+        }
+        Operation::SetProvenance { kind, label, provenance } => {
+            let mut owner = owner(model, *kind, label)?;
+            match &mut owner {
+                Owner::Node(t) => t.provenance.clone_from(provenance),
+                Owner::Relation(r) => r.provenance.clone_from(provenance),
             }
             owner.put(model);
         }
@@ -425,6 +443,11 @@ fn renamed_keys<V: Clone>(map: &IndexMap<String, V>, source: &str, target: &str)
     out
 }
 
+/// `aliases` after renaming `old` to `new`: `old` last, and `new`, a current name again, no longer one (4.19).
+fn with_alias(aliases: &[String], old: &str, new: &str) -> Vec<String> {
+    aliases.iter().filter(|a| *a != old && *a != new).cloned().chain(std::iter::once(old.to_string())).collect()
+}
+
 /// Both sides' labels without repeats; an empty side means "any label", so a union with one stays unconstrained.
 fn union(a: &[String], b: &[String]) -> Vec<String> {
     if a.is_empty() || b.is_empty() {
@@ -451,13 +474,18 @@ fn rename_property(model: &mut Model, kind: Kind, label: &str, name: &str, to: &
             format!("{label:?} already declares property {to:?}"),
         ));
     }
-    let rename = |properties: &mut Vec<Property>| {
+    // The declaration gains `name` as an alias; a redeclaration only if it states aliases of its own,
+    // since one that doesn't inherits the declaration's.
+    let rename = |properties: &mut Vec<Property>, declaration: bool| {
         for p in properties.iter_mut().filter(|p| p.name == name) {
             p.name = to.to_string();
+            if declaration || !p.aliases.is_empty() {
+                p.aliases = with_alias(&p.aliases, name, to);
+            }
         }
     };
     if let Owner::Relation(mut relation) = owner {
-        rename(&mut relation.properties);
+        rename(&mut relation.properties, true);
         replace_relation(model, relation);
         return Ok(());
     }
@@ -467,7 +495,7 @@ fn rename_property(model: &mut Model, kind: Kind, label: &str, name: &str, to: &
             for key in t.key.iter_mut().filter(|k| *k == name) {
                 *key = to.to_string();
             }
-            rename(&mut t.properties);
+            rename(&mut t.properties, each == label);
         })?;
     }
     for i in model.individuals.iter_mut().filter(|i| renamed_in.contains(&i.r#type) && i.properties.contains_key(name))

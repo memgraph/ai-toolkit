@@ -1,0 +1,7 @@
+version: 2
+node_types:
+  - label: Customer
+    description: a customer, once called Client
+    aliases: [Client]
+  - label: Client
+    description: a new type reusing the old name

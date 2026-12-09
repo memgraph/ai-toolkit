@@ -10,9 +10,10 @@ use serde_json::{Map, Value};
 
 use crate::error::{ErrorCode, ModelError};
 use crate::json::{to_python_json, Json};
-use crate::resolve::{individual, names, ontology_value, profiles, strings};
+use crate::resolve::{individual, names, naming, ontology_value, profiles, provenance_value, strings, Naming};
 use crate::types::{
-    Import, Individual, Model, NodeType, Ontology, Profiles, Property, PropertyType, RelationRestriction, RelationType,
+    Import, Individual, Model, NodeType, Ontology, Profiles, Property, PropertyType, Provenance, RelationRestriction,
+    RelationType,
 };
 
 /// `model` as the value [`crate::model_from_value`] reads back into the same model.
@@ -64,16 +65,15 @@ fn needs_version_2(model: &Model) -> bool {
 
 /// Whether `model` uses a key beyond labels, descriptions, endpoints and profiles.
 fn uses_version_2_keys(model: &Model) -> bool {
-    let named = model
+    let named = |n: Naming<'_>| {
+        !n.synonyms.is_empty() || !n.names.is_empty() || !n.aliases.is_empty() || n.provenance.is_some()
+    };
+    let named_or_translated = model
         .node_types
         .iter()
-        .map(|t| (&t.synonyms, &t.names, &t.properties))
-        .chain(model.relation_types.iter().map(|r| (&r.synonyms, &r.names, &r.properties)));
-    let named_or_translated = named.into_iter().any(|(synonyms, names, properties)| {
-        !synonyms.is_empty()
-            || !names.is_empty()
-            || properties.iter().any(|p| !p.synonyms.is_empty() || !p.names.is_empty())
-    });
+        .map(|t| (naming(t), &t.properties))
+        .chain(model.relation_types.iter().map(|r| (naming(r), &r.properties)))
+        .any(|(own, properties)| named(own) || properties.iter().any(|p| named(naming(p))));
     model.ontology.is_some()
         || !model.imports.is_empty()
         || !model.individuals.is_empty()
@@ -280,7 +280,7 @@ fn node(node_type: &NodeType, model: Option<&Model>) -> Value {
             node_type.relation_restrictions.iter().map(restriction_to_value).collect(),
         );
     }
-    names(&mut out, &node_type.synonyms, &node_type.names);
+    names(&mut out, naming(node_type));
     Value::Object(out)
 }
 
@@ -329,7 +329,7 @@ pub fn relation_type_to_value(relation: &RelationType) -> Value {
     if relation.symmetric {
         out.insert("symmetric".into(), true.into());
     }
-    names(&mut out, &relation.synonyms, &relation.names);
+    names(&mut out, naming(relation));
     Value::Object(out)
 }
 
@@ -377,8 +377,13 @@ fn property(prop: &Property, inherited: Option<&Property>) -> Value {
     if !prop.profiles.is_empty() {
         out.insert("profiles".into(), profiles(&prop.profiles));
     }
-    names(&mut out, &prop.synonyms, &prop.names);
+    names(&mut out, naming(prop));
     Value::Object(out)
+}
+
+/// One `provenance` entry (4.19), unset keys and `reviewed: false` left out.
+pub fn provenance_to_value(provenance: &Provenance) -> Value {
+    provenance_value(provenance)
 }
 
 /// One `individuals` entry, empty keys left out.

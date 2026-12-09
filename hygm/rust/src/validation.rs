@@ -372,16 +372,22 @@ fn check_disjointness(model: &Model, issues: &mut Issues) {
     }
 }
 
-/// One concept, one name: a synonym can't name another type, or another property of the same type.
+/// One concept, one name: a synonym or alias can't name another type, or another property of the same type.
 fn check_synonyms(model: &Model, issues: &mut Issues) {
-    let names = |label: &String, synonyms: &Vec<String>| (label.clone(), synonyms.clone());
-    check_names_among("node type", model.node_types.iter().map(|n| names(&n.label, &n.synonyms)), issues);
-    check_names_among("relation type", model.relation_types.iter().map(|r| names(&r.label, &r.synonyms)), issues);
+    let names = |label: &String, synonyms: &Vec<String>, aliases: &Vec<String>| {
+        (label.clone(), synonyms.iter().chain(aliases).cloned().collect::<Vec<_>>())
+    };
+    check_names_among("node type", model.node_types.iter().map(|n| names(&n.label, &n.synonyms, &n.aliases)), issues);
+    check_names_among(
+        "relation type",
+        model.relation_types.iter().map(|r| names(&r.label, &r.synonyms, &r.aliases)),
+        issues,
+    );
     for owner in &model.node_types {
         let properties = distinct(model.properties_of(&owner.label));
         check_names_among(
             &format!("property of {:?}", owner.label),
-            properties.iter().map(|p| names(&p.name, &p.synonyms)),
+            properties.iter().map(|p| names(&p.name, &p.synonyms, &p.aliases)),
             issues,
         );
     }
@@ -389,7 +395,7 @@ fn check_synonyms(model: &Model, issues: &mut Issues) {
         let properties = distinct(relation.properties.clone());
         check_names_among(
             &format!("property of {:?}", relation.label),
-            properties.iter().map(|p| names(&p.name, &p.synonyms)),
+            properties.iter().map(|p| names(&p.name, &p.synonyms, &p.aliases)),
             issues,
         );
     }
@@ -423,7 +429,7 @@ fn check_names_among(kind: &str, named: impl Iterator<Item = (String, Vec<String
             holders.sort_unstable();
             issues.add(
                 ErrorCode::DuplicateName,
-                format!("The name {name:?} is the label or a synonym of more than one {kind}: {holders:?}"),
+                format!("The name {name:?} is the label, a synonym or an alias of more than one {kind}: {holders:?}"),
             );
         }
     }

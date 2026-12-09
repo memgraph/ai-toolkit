@@ -48,7 +48,8 @@ properties and individuals without an IRI get one under `base`
 `validate_model` is the gate; `lint_model(model)` reports where a model departs
 from common ontology design practice (contract 9.1): a type with a single
 subtype, a label that is the plural of its parent's, siblings named
-inconsistently, missing descriptions and the like. Each `Finding` has a code,
+inconsistently, missing descriptions, facts a producer inferred that no one has
+reviewed, and the like. Each `Finding` has a code,
 a severity (`warning` or `info`), the element, a message and a suggestion.
 Lint never raises and never refuses a model.
 
@@ -158,6 +159,22 @@ ancestors. Types, relation types and properties take `synonyms` and `names`
 (display names by BCP 47 language tag). A synonym naming another type is
 refused (`duplicate_name`), as are two disjoint types sharing a descendant
 (`disjoint_conflict`).
+
+They also take `aliases`, their former names, oldest first, and `provenance`,
+what produced them (contract 4.19):
+
+```yaml
+- label: Account
+  description: A party that has placed at least one order
+  aliases: [Customer, Client]
+  provenance: {source: catalog, by: hygm catalog 0.4, confidence: 0.8, version: 8}
+```
+
+A rename appends the old name to `aliases`, so a consumer can still route a
+query that uses it, and a new type or property can't take a name an alias
+holds (`duplicate_name`). `provenance` has a `source` (`modeler`, `owl`,
+`catalog`, `llm` or `export`), and optionally `by`, a `confidence` from 0 to 1,
+the model `version` it came in and `reviewed`; absent means a Modeler wrote it.
 
 Properties take facets: `min_count`/`max_count` (`required` is `min_count:
 1`; a `max_count` above 1, or `null`, makes the property a list), `default`,
@@ -309,8 +326,9 @@ assert apply(model, diff(model, changed)) == changed
 - **Settings:** `SetDescription`, `SetIri`, `SetParents`, `SetKey`,
   `SetEndpoints`, `SetProfile` (one profile's settings at the top level, on a
   type or on a property).
-- **Ontology keys** (contract 4.11–4.16): `SetOntology`, `SetImports`,
-  `SetAbstract`, `SetDisjointWith`, `SetSynonyms`, `SetNames`,
+- **Ontology keys** (contract 4.11–4.16, 4.19): `SetOntology`, `SetImports`,
+  `SetAbstract`, `SetDisjointWith`, `SetSynonyms`, `SetNames`, `SetAliases`,
+  `SetProvenance`,
   `SetRelationRestrictions`, `SetRelationCounts`, `SetInverse`,
   `SetSymmetric`. Property facets change through `SetProperty`.
 - **Individuals:** `AddIndividual`, `RemoveIndividual`, `SetIndividual`.
@@ -330,8 +348,10 @@ individuals they declare are added and removed by their own operations, and a
 result missing or changing one is refused. Reading a `set_imports` back from
 JSON takes a `resolver`, as reading a model file with imports does.
 
-`diff(a, b)` can't tell a rename from a removal and an addition, so it emits
-those; a caller that knows better records its own operations. Moving the data
+`diff(a, b)` tells a rename from a removal and an addition by `b`'s `aliases`:
+a new type or property whose alias names one `b` dropped is that one renamed.
+Without an alias it emits the removal and the addition; a caller that knows
+better records its own operations. Moving the data
 a change implies is each consumer's job.
 
 `agents/structured2graph` keeps its own HyGM, separate from this package, and

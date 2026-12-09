@@ -144,6 +144,7 @@ relation_types:
 | `profiles` | map | no | Per-type profile settings (section 5). |
 | `abstract`, `disjoint_with`, `synonyms`, `names` | | no | 4.13. |
 | `relation_restrictions` | list | no | Narrower relations for this type's instances (4.16). |
+| `aliases`, `provenance` | | no | Former labels; where the type came from (4.19). |
 
 ### 4.4 Relation type
 
@@ -158,6 +159,7 @@ relation_types:
 | `profiles` | map | no | Per-type profile settings. |
 | `min_count`, `max_count`, `inverse_of`, `symmetric` | | no | 4.16. |
 | `synonyms`, `names` | | no | As for node types (4.13). |
+| `aliases`, `provenance` | | no | As for node types (4.19). |
 
 ### 4.5 Property
 
@@ -172,6 +174,7 @@ relation_types:
 | `profiles` | map | no | Per-property profile settings. |
 | `min_count`, `max_count`, `default`, `value`, `minimum`, `maximum`, `unit` | | no | Facets (4.14). |
 | `synonyms`, `names` | | no | As for node types (4.13). |
+| `aliases`, `provenance` | | no | Former names; where the property came from (4.19). |
 
 ### 4.6 Property types
 
@@ -388,7 +391,7 @@ meaning. A subtype redeclares the property, and the redeclaration may only
 | `minimum` / `maximum` | raise / lower it |
 | `value` | set it, to a value the inherited facets allow |
 | `default` | set or change it |
-| `description`, `synonyms`, `names`, `unit` | change |
+| `description`, `synonyms`, `names`, `aliases`, `unit`, `provenance` | change |
 
 Anything else is `property_conflict`. Doubly inherited properties merge by
 the same rule: the result must be the narrowest facets both parents allow,
@@ -396,6 +399,10 @@ and if no value satisfies both, it is `property_conflict`.
 
 This replaces 4.7's "only with the same `type` and `values`". The old rule
 is a special case.
+
+A redeclaration that leaves `description`, `synonyms`, `names` or `aliases`
+empty inherits them. Its `provenance` is its own: the redeclaration is a
+fact of its own, written by whoever wrote it.
 
 ```yaml
 - label: DessertWine
@@ -507,7 +514,8 @@ model.
 - **A node type** has, in this order: `label`, `description`, `parents` (as
   declared), `ancestors` (every supertype, nearest first), `abstract`, `key`
   (its own or inherited), `properties`, `iri`, `disjoint_with` (as
-  declared), `synonyms`, `names`, `relation_restrictions` and `profiles`.
+  declared), `synonyms`, `names`, `aliases`, `provenance`,
+  `relation_restrictions` and `profiles`.
 - **`properties`** are the type's effective ones, inherited first, with
   refinements applied (4.15) and a forbidden one kept with `max_count: 0`.
   Each carries `declared_by`: the type that introduces it, the farthest of
@@ -526,8 +534,10 @@ model.
   `max_count` written as `null` when unbounded: absent means its default, 1.
   Relation `min_count` and `max_count` keep their 4.16 defaults, `0` and
   unbounded, when absent.
-- Everything else (descriptions, names, synonyms, IRIs, facets, profiles,
-  individuals, the `ontology` block) is carried as written. Key and list
+- Everything else (descriptions, names, synonyms, aliases, provenance, IRIs,
+  facets, profiles, individuals, the `ontology` block) is carried as
+  written. A relation type's and a property's `aliases` and `provenance`
+  follow their `names`. Key and list
   order are fixed, so one model resolves to the same bytes every time.
 
 The JSON Schema is `resolved.v1.schema.json`; it refuses unknown keys at
@@ -548,6 +558,71 @@ or broken:
 A resolved file committed beside its model falls behind when the model
 changes. `hygm resolve <model> -o <file> --check` writes nothing and exits 1
 when `<file>` isn't what resolving the model writes, so CI catches it.
+
+### 4.19 Aliases and provenance
+
+Two keys record a type's or property's history, for readers that route
+queries through the model or decide how far to trust it. Both are on node
+types, relation types and properties.
+
+**Aliases.** `aliases` lists former names, oldest first:
+
+```yaml
+- label: Account
+  description: A party that has placed at least one order
+  aliases: [Customer, Client]       # renamed Customer → Client → Account
+```
+
+- An alias is an identifier (4.10), since a query may still use it.
+- A consumer that rewrites queries replaces an alias with the current name.
+  The list holds every former name, so a chain needs no following.
+- An alias may not equal, ignoring case, another type's label, synonym or
+  alias, nor another property's of the same type (`duplicate_name`, as for
+  synonyms in 4.13). A name is reused only after its alias is removed, so a
+  query never silently changes meaning.
+- Renaming (section 11) appends the old name, and takes the new one out
+  if it was an alias: renaming `Account` back to `Client` leaves
+  `[Customer, Account]`. Renaming a property reaches the redeclarations in
+  descendants (4.15); each gains the alias only if it lists aliases of its
+  own, since one that doesn't inherits them.
+- `diff` reads them: a type of the new model that the old one lacks, with
+  an alias naming a type of the old model that the new one lacks, is a
+  rename, not a removal and an addition. Of several such aliases the latest
+  wins. Likewise a property within one type.
+
+**Provenance.** `provenance` says what produced the type or property:
+
+```yaml
+provenance:
+  source: catalog          # modeler | owl | catalog | llm | export
+  by: hygm catalog 0.4     # the tool or person; optional
+  confidence: 0.8          # 0 to 1, for producers that score their guesses; optional
+  version: 8               # the model version it came in, as its store numbers them; optional
+  reviewed: false          # true once a Modeler confirmed it; default false
+```
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `source` | one of `modeler`, `owl`, `catalog`, `llm`, `export` | yes | What produced it. |
+| `by` | string | no | The tool or person. |
+| `confidence` | number from 0 to 1 | no | How sure the producer was. |
+| `version` | whole number | no | The model version it came in. hygm doesn't number versions; a store does. |
+| `reviewed` | boolean | no, default `false` | A Modeler confirmed it. |
+
+- **Absent means a Modeler wrote it.** A `source: modeler` fact is a
+  Modeler's too, so lint doesn't report it.
+- A value of the wrong type, a `source` not listed, or a `confidence`
+  outside 0 to 1 is `invalid_format`; an unlisted key is `unknown_key`.
+  A writer writes `confidence` as a number with a fraction (`1.0`), so
+  readers agree on bytes.
+- **Operations keep it.** A rename or a change to a type leaves its
+  provenance as it was; `set_provenance` sets or clears it, and
+  `set_property` sets a property's with the rest of it. Operations don't
+  know who applies them, so a consumer that knows a person changed or
+  confirmed a fact adds a `set_provenance` with `reviewed: true` (or clears
+  it) to the same change.
+- `hygm lint` reports each unreviewed fact (`unreviewed`, 9.1), so a model
+  can be checked before it is used.
 
 ## 5. Layer 2: profiles
 
@@ -848,7 +923,7 @@ fixture holds exactly one problem.
 | `unknown_model` | 1, 3, 4.18 | An import (1) or the mapping's `model` (3) can't be read, or a resolved file is malformed (4.18). |
 | `import_cycle` | 1 | Imports form a cycle (4.12). |
 | `disjoint_conflict` | 1 | Two disjoint types share a descendant, or a type is disjoint with an ancestor (4.13). |
-| `duplicate_name` | 1 | A synonym equals another type's label or synonym (4.13). |
+| `duplicate_name` | 1 | A synonym or alias equals another type's label, synonym or alias (4.13, 4.19). |
 | `count_conflict` | 1 | `min_count` above `max_count`, `required` disagreeing with `min_count`, a multi-valued key, or an individual breaking a count (4.14, 4.17). |
 | `invalid_value` | 1 | A `default`, `value`, bound or individual's value that isn't valid for its property (4.14, 4.17). |
 | `relation_conflict` | 1 | A relation restriction that widens instead of narrowing (4.16). |
@@ -883,6 +958,7 @@ element it is about and a suggestion. `hygm lint` prints them, and
 | `reserved_word` | warning | A label, relation type or property name that is a GQL reserved or prereserved word in any case (ISO/IEC 39075, 21.3), such as `Order` or `year`: every GQL query must quote it. Cypher takes keywords as names, so it has no list. |
 | `sibling_naming` | info | Siblings where some repeat the parent's name and some don't (`RedWine` beside `White`). |
 | `missing_description` | warning | A type, relation type or property with an empty description. |
+| `unreviewed` | warning | A type, relation type or property whose `provenance` (4.19) isn't `reviewed` and whose source isn't `modeler`. |
 | `no_competency_questions` | info | No `ontology.competency_questions`. |
 | `unused_type` | info | A node type no relation names (directly or through an ancestor), no type inherits from, no profile setting names and no individual has. |
 | `inverse_not_declared` | info | Two relation types with swapped endpoints and names like `maker`/`produces` that aren't declared inverse. Heuristic. |
@@ -948,6 +1024,8 @@ annotation in the `hygm:` namespace (`https://memgraph.com/ns/hygm#`):
 | the `ontology` block's scope, competency questions, maintainers and conventions | `hygm:includes`, `hygm:excludes`, `hygm:competencyQuestion`, `hygm:maintainer`, `hygm:conventions` |
 | a name that isn't its IRI's local name | `hygm:name` |
 | an individual's empty list | `hygm:noValues` |
+| `aliases` | `hygm:aliases` (JSON list, oldest first; OWL keeps no order) |
+| `provenance` | `hygm:provenance` (JSON, as in the model file) |
 
 - **IRIs.** A type, property or individual without an `iri` gets one under
   a base the caller chooses (`urn:hygm:model#` by default), recorded on the
@@ -992,9 +1070,10 @@ schema grows a column. Today sessions-graph's `Change` and structured2graph's
   | `imports` | `set_imports`, written as their paths |
   | `abstract`, `disjoint_with`, `relation_restrictions` | `set_abstract`, `set_disjoint_with`, `set_relation_restrictions` |
   | `synonyms`, `names` of a node or relation type | `set_synonyms`, `set_names` |
+  | `aliases`, `provenance` of a node or relation type | `set_aliases`, `set_provenance` (null clears it) |
   | a relation type's `min_count` and `max_count` | `set_relation_counts`, both at once |
   | `inverse_of`, `symmetric` | `set_inverse`, `set_symmetric` |
-  | property facets, synonyms and names | `set_property`, which sets the whole property |
+  | property facets, synonyms, names, aliases and provenance | `set_property`, which sets the whole property |
   | `individuals` | `add_individual`, `remove_individual`, `set_individual`, `order_individuals` |
 
   `set_imports` changes only which models are imported. The types and
@@ -1063,7 +1142,7 @@ language every reader implements.
   additive: it keeps the format version, but every reader learns it before
   any producer writes it. Changing what an existing file means needs a new
   format version.
-  The keys of 4.11–4.17 are additive in this sense: they stay in version 2,
+  The keys of 4.11–4.17 and 4.19 are additive in this sense: they stay in version 2,
   and a version-2 reader from before them refuses a file that uses them
   (unknown keys) rather than misreading it.
 

@@ -67,6 +67,11 @@ def _count(owner: object, key: str, what: str, *, nullable: bool) -> None:
 def _names_and_synonyms(owner: Any, what: str) -> None:
     _tuple_of_labels(owner, "synonyms", what)
     _names(owner, what)
+    _tuple_of_labels(owner, "aliases", what)
+    for alias in owner.aliases:
+        _identifier(alias, f"alias in {what}")
+    if owner.provenance is not None and not isinstance(owner.provenance, Provenance):
+        raise TypeError(f"{what}: provenance must be a Provenance")
 
 
 def _names(owner: Any, what: str) -> None:
@@ -77,6 +82,53 @@ def _names(owner: Any, what: str) -> None:
                 "invalid_format", f"{what}: names must map BCP 47 language tags to strings, got {tag!r}: {name!r}"
             )
     object.__setattr__(owner, "names", names)
+
+
+#: Where a fact in a model came from (docs/contract.md, 4.19).
+PROVENANCE_SOURCES: tuple[str, ...] = ("modeler", "owl", "catalog", "llm", "export")
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """Where a type or property came from, so a reader can tell a guess from a reviewed fact (docs/contract.md, 4.19).
+
+    A type or property without one was written by a Modeler.
+
+    Attributes:
+        source: What produced it, one of PROVENANCE_SOURCES.
+        by: The tool or person that produced it.
+        confidence: How sure the producer was, from 0 to 1, for producers that score their guesses.
+        version: The version of the model it came in, as its store numbers versions.
+        reviewed: A Modeler confirmed it.
+
+    Raises:
+        ModelError: invalid_format for a source outside PROVENANCE_SOURCES,
+            a confidence outside 0 to 1, or a value of the wrong type.
+    """
+
+    source: str
+    by: str | None = None
+    confidence: float | None = None
+    version: int | None = None
+    reviewed: bool = False
+
+    def __post_init__(self) -> None:
+        if self.source not in PROVENANCE_SOURCES:
+            raise ModelError(
+                "invalid_format", f"provenance source must be one of {PROVENANCE_SOURCES}, got {self.source!r}"
+            )
+        if self.by is not None and not isinstance(self.by, str):
+            raise ModelError("invalid_format", f"provenance by must be a string, got {self.by!r}")
+        if self.confidence is not None:
+            if isinstance(self.confidence, bool) or not isinstance(self.confidence, int | float):
+                raise ModelError("invalid_format", f"provenance confidence must be a number, got {self.confidence!r}")
+            if not 0 <= self.confidence <= 1:
+                raise ModelError("invalid_format", f"provenance confidence must be from 0 to 1, got {self.confidence}")
+            # One spelling, so `1` and `1.0` write the same bytes in every implementation.
+            object.__setattr__(self, "confidence", float(self.confidence))
+        _count(self, "version", "provenance", nullable=True)
+        if not isinstance(self.reviewed, bool):
+            raise ModelError("invalid_format", f"provenance reviewed must be true or false, got {self.reviewed!r}")
 
 
 #: The naming styles `Conventions` may ask for (docs/contract.md, 4.11).
@@ -176,6 +228,8 @@ class Property:
         minimum: The inclusive lower bound, on an ordered type (facets.ORDERED_TYPES).
         maximum: The inclusive upper bound, likewise.
         unit: The unit of a numeric value; documentation.
+        aliases: Former names, oldest first, that queries may still use (4.19).
+        provenance: Where the property came from, or None when a Modeler wrote it (4.19).
 
     Raises:
         ModelError: `count_conflict` for `required` with a `min_count` of 0 or
@@ -200,6 +254,8 @@ class Property:
     minimum: Any = field(default=None, hash=False)
     maximum: Any = field(default=None, hash=False)
     unit: str | None = None
+    aliases: tuple[str, ...] = ()
+    provenance: Provenance | None = None
 
     @property
     def least_count(self) -> int:
@@ -304,6 +360,8 @@ class NodeType:
         synonyms: Other names for the same concept (4.13).
         names: Display names and translations by language tag (4.13).
         relation_restrictions: Relations narrowed for this type's instances (4.16).
+        aliases: Former labels, oldest first, that queries may still use (4.19).
+        provenance: Where the type came from, or None when a Modeler wrote it (4.19).
     """
 
     label: str
@@ -318,6 +376,8 @@ class NodeType:
     synonyms: tuple[str, ...] = ()
     names: Names = field(default_factory=dict, hash=False)
     relation_restrictions: tuple[RelationRestriction, ...] = ()
+    aliases: tuple[str, ...] = ()
+    provenance: Provenance | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.label, "node label")
@@ -356,6 +416,8 @@ class RelationType:
             `(a)-[:R]->(b)` implies `(b)-[:S]->(a)`. Declared on one side;
             HygmModel.inverse() answers it from either.
         symmetric: `(a)-[:R]->(b)` implies `(b)-[:R]->(a)`.
+        aliases: Former labels, oldest first, that queries may still use (4.19).
+        provenance: Where the type came from, or None when a Modeler wrote it (4.19).
 
     Raises:
         ModelError: `invalid_format` for a negative count, `count_conflict`
@@ -375,6 +437,8 @@ class RelationType:
     max_count: int | None = None
     inverse_of: str | None = None
     symmetric: bool = False
+    aliases: tuple[str, ...] = ()
+    provenance: Provenance | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.label, "relation type")
@@ -704,11 +768,13 @@ class HygmModel:
             "disjoint_with": any(t.disjoint_with for t in self.node_types),
             "synonyms": any(t.synonyms for t in self._named()),
             "names": any(t.names for t in self._named()),
+            "aliases": any(t.aliases for t in self._named()),
+            "provenance": any(t.provenance for t in self._named()),
         }
         return tuple(name for name, present in used.items() if present)
 
     def _named(self) -> tuple[NodeType | RelationType | Property, ...]:
-        """Everything that may carry `synonyms` and `names`: types and their properties."""
+        """Everything that may carry `synonyms`, `names`, `aliases` and `provenance`: types and their properties."""
         types = (*self.node_types, *self.relation_types)
         return (*types, *(p for t in types for p in t.properties))
 

@@ -15,7 +15,7 @@ use crate::error::{ErrorCode, ModelError};
 use crate::json::Json;
 use crate::profiles::{self, Level};
 use crate::types::{
-    Conventions, Import, Individual, Model, Names, NodeType, Ontology, Profiles, Property, PropertyType,
+    Conventions, Import, Individual, Model, Names, NodeType, Ontology, Profiles, Property, PropertyType, Provenance,
     RelationRestriction, RelationType, Settings,
 };
 use crate::validation::validate_model;
@@ -127,6 +127,8 @@ const V2_NODE: &[&str] = &[
     "relation_restrictions",
     "synonyms",
     "names",
+    "aliases",
+    "provenance",
 ];
 const V2_RELATION: &[&str] = &[
     "label",
@@ -138,6 +140,8 @@ const V2_RELATION: &[&str] = &[
     "profiles",
     "synonyms",
     "names",
+    "aliases",
+    "provenance",
     "min_count",
     "max_count",
     "inverse_of",
@@ -160,7 +164,10 @@ const V2_PROPERTY: &[&str] = &[
     "minimum",
     "maximum",
     "unit",
+    "aliases",
+    "provenance",
 ];
+const PROVENANCE: &[&str] = &["source", "by", "confidence", "version", "reviewed"];
 
 const NO_VALUES: &[Value] = &[];
 
@@ -484,6 +491,8 @@ impl Reader<'_> {
             synonyms: self.strings(item, "synonyms", at)?,
             names: self.names(item, at)?,
             relation_restrictions: self.restrictions(item, at)?,
+            aliases: self.labels(item, "aliases", at, "list of names")?,
+            provenance: self.provenance(item, at)?,
             label,
             description,
             parents,
@@ -533,6 +542,8 @@ impl Reader<'_> {
             max_count: self.count(item, "max_count", at, true)?,
             inverse_of: self.optional_string(item, "inverse_of", at)?,
             symmetric: self.boolean(item, "symmetric", at)?,
+            aliases: self.labels(item, "aliases", at, "list of names")?,
+            provenance: self.provenance(item, at)?,
             label,
             description,
         };
@@ -622,9 +633,42 @@ impl Reader<'_> {
             minimum: json("minimum"),
             maximum: json("maximum"),
             unit: self.optional_string(prop, "unit", at)?,
+            aliases: self.labels(prop, "aliases", at, "list of names")?,
+            provenance: self.provenance(prop, at)?,
             name,
         };
         self.built(at, property.checked_as(r#type))
+    }
+
+    fn provenance(&self, item: &Object, at: &str) -> Result<Option<Provenance>, ModelError> {
+        item.get("provenance").map(|raw| self.provenance_entry(raw, &format!("{at} provenance"))).transpose()
+    }
+
+    fn provenance_entry(&self, raw: &Value, at: &str) -> Result<Provenance, ModelError> {
+        let raw = match raw {
+            Value::Object(raw) if raw.get("source").is_some_and(Value::is_string) => raw,
+            _ => return Err(self.fail(ErrorCode::InvalidFormat, at, "must be a mapping with a string 'source'")),
+        };
+        self.known(raw, PROVENANCE, at, "")?;
+        let confidence = match raw.get("confidence") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(n)) => n.as_f64(),
+            Some(value) => {
+                return Err(self.fail(
+                    ErrorCode::InvalidFormat,
+                    at,
+                    &format!("confidence must be a number, got {value}"),
+                ))
+            }
+        };
+        let provenance = Provenance {
+            source: raw["source"].as_str().unwrap_or_default().to_string(),
+            by: self.optional_string(raw, "by", at)?,
+            confidence,
+            version: self.count(raw, "version", at, false)?,
+            reviewed: self.boolean(raw, "reviewed", at)?,
+        };
+        self.built(at, provenance.checked())
     }
 
     fn count(&self, item: &Object, key: &str, at: &str, nullable: bool) -> Result<Option<u64>, ModelError> {
@@ -868,6 +912,11 @@ pub(crate) fn ontology_from_value(raw: &Value, source: &str) -> Result<Ontology,
 /// A `relation_restrictions` entry.
 pub(crate) fn restriction_from_value(raw: &Value, source: &str) -> Result<RelationRestriction, ModelError> {
     entry_reader(source).restriction(raw, "")
+}
+
+/// A `provenance` entry.
+pub(crate) fn provenance_from_value(raw: &Value, source: &str) -> Result<Provenance, ModelError> {
+    entry_reader(source).provenance_entry(raw, "provenance")
 }
 
 /// An `individuals` entry.

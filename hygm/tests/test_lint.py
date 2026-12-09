@@ -1,5 +1,6 @@
 """Lint: the design guidelines (docs/contract.md, 9.1), one test per code on the guide's wine examples."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from hygm import (
     Ontology,
     OwlImportStrategy,
     Property,
+    Provenance,
     RelationType,
     lint_model,
 )
@@ -161,6 +163,20 @@ def test_missing_description_but_not_on_a_redeclaration_that_inherits_one():
         "relation:pairs_with",
         "relation_property:pairs_with.since",
     ]
+
+
+def test_unreviewed_reports_what_a_producer_inferred_until_someone_confirms_it():
+    guessed = Provenance("catalog", by="hygm catalog", confidence=0.8)
+    model = HygmModel(
+        node_types=(
+            NodeType("Wine", provenance=guessed, properties=(Property("sugar", provenance=Provenance("llm")),)),
+            NodeType("Grape", provenance=replace(guessed, reviewed=True)),
+            NodeType("Winery", provenance=Provenance("modeler", by="a sommelier")),
+        ),
+        relation_types=(RelationType("made_from", provenance=Provenance("owl"), properties=(Property("share"),)),),
+    )
+
+    assert _found("unreviewed", model) == ["node:Wine", "property:Wine.sugar", "relation:made_from"]
 
 
 def test_no_competency_questions():

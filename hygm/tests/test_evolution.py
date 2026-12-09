@@ -15,6 +15,7 @@ from hygm import (
     NodeType,
     Ontology,
     Property,
+    Provenance,
     RelationRestriction,
     RelationType,
     setting,
@@ -40,6 +41,7 @@ from hygm.evolution import (
     RenameProperty,
     RenameRelationType,
     SetAbstract,
+    SetAliases,
     SetDescription,
     SetDisjointWith,
     SetEndpoints,
@@ -53,6 +55,7 @@ from hygm.evolution import (
     SetParents,
     SetProfile,
     SetProperty,
+    SetProvenance,
     SetRelationCounts,
     SetRelationRestrictions,
     SetSymmetric,
@@ -93,6 +96,8 @@ def _property(rng: random.Random, name: str) -> Property:
         values=("a", "b") if kind == "string" and rng.random() < 0.2 else None,
         iri=rng.choice([None, f"http://example.org/{name}"]),
         profiles=rng.choice([{}, {"x_note": {"seen": rng.randint(0, 3)}}]),
+        aliases=rng.choice([(), (f"old_{name}",)]),
+        provenance=rng.choice([None, Provenance("llm", by="derivation", confidence=0.5)]),
     )
 
 
@@ -118,6 +123,8 @@ def _node(rng: random.Random, label: str, earlier: list[str]) -> NodeType:
         synonyms=rng.choice([(), (f"{label.lower()}_alias",)]),
         names=rng.choice([{}, {"fr": label.upper()}]),
         relation_restrictions=(RelationRestriction(rng.choice(RELATIONS), min_count=1),) if rng.random() < 0.1 else (),
+        aliases=rng.choice([(), (f"Old{label}",)]),
+        provenance=rng.choice([None, Provenance("catalog", version=3), Provenance("owl", reviewed=True)]),
     )
 
 
@@ -147,6 +154,8 @@ def _relation(rng: random.Random, label: str, nodes: list[str]) -> RelationType:
         max_count=rng.choice([None, None, 1, 3]),
         inverse_of=rng.choice(RELATIONS) if not symmetric and rng.random() < 0.1 else None,
         symmetric=symmetric,
+        aliases=rng.choice([(), (f"old_{label}",)]),
+        provenance=rng.choice([None, Provenance("export", by="sql2graph")]),
     )
 
 
@@ -208,6 +217,7 @@ def _perturbed(rng: random.Random, model: HygmModel) -> HygmModel:
                 replace(node, disjoint_with=()),
                 replace(node, synonyms=(), names={"de": node.label}),
                 replace(node, relation_restrictions=()),
+                replace(node, aliases=(), provenance=Provenance("modeler", reviewed=True)),
             ]
         )
         return replace(m, node_types=(*m.node_types[:index], node, *m.node_types[index + 1 :]))
@@ -223,11 +233,29 @@ def _perturbed(rng: random.Random, model: HygmModel) -> HygmModel:
                 replace(relation, properties=tuple(rng.sample(relation.properties, len(relation.properties)))),
                 replace(relation, min_count=0, max_count=None, inverse_of=None),
                 replace(relation, symmetric=False, synonyms=(), names={}),
+                replace(relation, aliases=(f"was_{relation.label}",), provenance=None),
             ]
         )
         return replace(m, relation_types=tuple(changed if r is relation else r for r in m.relation_types))
 
-    edits += [edit_node, edit_node, edit_relation]
+    def rename(m: HygmModel) -> HygmModel:
+        """A rename, which diff must find again from the alias it leaves."""
+        free_labels = [label for label in LABELS if label not in m.node_labels()]
+        free_relations = [label for label in RELATIONS if label not in m.relation_labels()]
+        choices = []
+        if m.node_types and free_labels:
+            choices.append(RenameNodeType(rng.choice(m.node_types).label, rng.choice(free_labels)))
+        if m.relation_types and free_relations:
+            choices.append(RenameRelationType(rng.choice(m.relation_types).label, rng.choice(free_relations)))
+        owners = [t for t in (*m.node_types, *m.relation_types) if t.properties]
+        if owners:
+            owner = rng.choice(owners)
+            kind = "node" if isinstance(owner, NodeType) else "relation"
+            prop = rng.choice(owner.properties)
+            choices.append(RenameProperty(kind, owner.label, prop.name, f"{prop.name}_v2"))
+        return apply(m, [rng.choice(choices)], validate=False) if choices else m
+
+    edits += [edit_node, edit_node, edit_relation, rename, rename]
     for _ in range(rng.randint(1, 5)):
         candidate = rng.choice(edits)(model)
         if validate_model(candidate).success:
@@ -315,6 +343,9 @@ EVERY_OPERATION = (
     SetAbstract("Org", True),
     SetDisjointWith("Org", ("Person",)),
     SetSynonyms("relation", "works_at", ("employed_at",)),
+    SetAliases("node", "Org", ("Company", "Firm")),
+    SetProvenance("node", "Org", Provenance("catalog", by="hygm catalog", confidence=0.8, version=4)),
+    SetProvenance("relation", "works_at", None),
     SetNames("node", "Org", {"en": "Organization", "fr": "Organisation"}),
     SetRelationRestrictions("Org", (RelationRestriction("works_at", ("Team",), 1, 2),)),
     SetRelationCounts("works_at", 0, None),
@@ -515,8 +546,10 @@ def test_renaming_a_property_carries_through_keys_and_descendants():
 
     renamed = apply(model, [RenameProperty("node", "Org", "name", "title")])
 
-    assert _node_of(renamed, "Org").properties == (replace(NAME, name="title"),)
+    assert _node_of(renamed, "Org").properties == (replace(NAME, name="title", aliases=("name",)),)
     assert _node_of(renamed, "Team").properties[0].name == "title"
+    assert _node_of(renamed, "Team").properties[0].aliases == ()
+    assert {p.name: p.aliases for p in renamed.properties_of("Team")} == {"title": ("name",)}
     assert _node_of(renamed, "Squad").key == ("title",)
     assert _node_of(apply(BASE, [RenameProperty("node", "User", "name", "handle")]), "User").key == ("handle",)
 
@@ -580,5 +613,8 @@ def test_structured2graph_operations_have_a_counterpart():
     result = apply(model, steps)
 
     assert result.node_labels() == ("Client", "Order")
-    assert result.relation_types == (RelationType("ORDERED", start_labels=("Client",), end_labels=("Order",)),)
+    assert result.relation_types == (
+        RelationType("ORDERED", start_labels=("Client",), end_labels=("Order",), aliases=("PLACED",)),
+    )
+    assert _node_of(result, "Client").aliases == ("Customer",)
     assert _node_of(result, "Client").properties == (Property("client_id", "string"),)

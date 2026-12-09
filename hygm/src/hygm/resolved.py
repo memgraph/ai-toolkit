@@ -13,7 +13,7 @@ from importlib.resources import files
 from typing import Any
 
 from .errors import ModelError
-from .format import individual_to_mapping, ontology_to_mapping
+from .format import individual_to_mapping, ontology_to_mapping, provenance_to_mapping
 from .types import HygmModel, NodeType, Property, RelationRestriction, RelationType
 from .validation import validate_model
 
@@ -211,6 +211,10 @@ def _named(out: dict[str, Any], named: NodeType | RelationType | Property) -> No
         out["synonyms"] = list(named.synonyms)
     if named.names:
         out["names"] = dict(named.names)
+    if named.aliases:
+        out["aliases"] = list(named.aliases)
+    if named.provenance is not None:
+        out["provenance"] = provenance_to_mapping(named.provenance)
 
 
 def _plain(profiles: Any) -> dict[str, Any]:

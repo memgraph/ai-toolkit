@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 from ..errors import ModelError
-from ..format import check_profile, property_from_mapping
+from ..format import check_profile, property_from_mapping, provenance_from_mapping
 from ..identifiers import is_valid_identifier
 from ..types import (
     Conventions,
@@ -28,6 +28,7 @@ from ..types import (
     Ontology,
     Property,
     PropertyType,
+    Provenance,
     RelationRestriction,
     RelationType,
 )
@@ -256,6 +257,8 @@ class _Importer:
                 synonyms=self.synonyms(c),
                 names=self.names(c),
                 relation_restrictions=self.relation_restrictions(c),
+                aliases=self.aliases(c),
+                provenance=self.provenance(c),
             )
             for c in classes
         ]
@@ -324,6 +327,18 @@ class _Importer:
 
     def synonyms(self, term: Any) -> tuple[str, ...]:
         return self.strings(term, self.SKOS.altLabel)
+
+    def aliases(self, term: Any) -> tuple[str, ...]:
+        aliases = self.json(term, self.HYGM.aliases) or []
+        if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
+            raise ModelError(
+                "invalid_format", f"OWL ontology {self.where}: {term} hygm:aliases must be a list of names"
+            )
+        return tuple(aliases)
+
+    def provenance(self, term: Any) -> Provenance | None:
+        raw = self.json(term, self.HYGM.provenance)
+        return provenance_from_mapping(raw, f"OWL ontology {self.where} {term}") if raw is not None else None
 
     def flag(self, term: Any, predicate: Any) -> bool:
         value = self.graph.value(term, predicate)
@@ -439,6 +454,8 @@ class _Importer:
             profiles=self.profiles(prop, "property"),
             synonyms=self.synonyms(prop),
             names=self.names(prop),
+            aliases=self.aliases(prop),
+            provenance=self.provenance(prop),
             default=default,
             minimum=minimum,
             maximum=maximum,
@@ -569,6 +586,8 @@ class _Importer:
             profiles=self.profiles(prop, "relation"),
             synonyms=self.synonyms(prop),
             names=self.names(prop),
+            aliases=self.aliases(prop),
+            provenance=self.provenance(prop),
             min_count=self.count(prop, self.HYGM.minCount) or 0,
             max_count=1 if functional else max_count,
             inverse_of=self.label(inverse) if inverse is not None else None,

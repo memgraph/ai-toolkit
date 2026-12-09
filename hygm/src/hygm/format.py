@@ -33,6 +33,7 @@ from .types import (
     NodeType,
     Ontology,
     Property,
+    Provenance,
     RelationRestriction,
     RelationType,
 )
@@ -64,7 +65,8 @@ _ONTOLOGY = {
 _SCOPE = {"includes", "excludes"}
 _CONVENTIONS = {"node_case", "property_case", "relation_case", "number"}
 _IMPORT = {"path"}
-_NAMED = {"synonyms", "names"}
+_NAMED = {"synonyms", "names", "aliases", "provenance"}
+_PROVENANCE = {"source", "by", "confidence", "version", "reviewed"}
 _RESTRICTION = {"relation", "end_labels", "min_count", "max_count"}
 _V2_NODE = {
     "label",
@@ -237,6 +239,26 @@ def property_from_mapping(raw: Any, source: str) -> Property:
         ModelError: if the entry breaks the format.
     """
     return _Reader(source).property(raw, "")
+
+
+def provenance_to_mapping(provenance: Provenance) -> dict[str, Any]:
+    """A `provenance` entry (4.19), unset keys and `reviewed: false` left out."""
+    out: dict[str, Any] = {"source": provenance.source}
+    for key in ("by", "confidence", "version"):
+        if getattr(provenance, key) is not None:
+            out[key] = getattr(provenance, key)
+    if provenance.reviewed:
+        out["reviewed"] = True
+    return out
+
+
+def provenance_from_mapping(raw: Any, source: str) -> Provenance:
+    """A `provenance` entry, read as strictly as in a model file.
+
+    Raises:
+        ModelError: if the entry breaks the format.
+    """
+    return _Reader(source).provenance_entry(raw, "provenance")
 
 
 def ontology_to_mapping(ontology: Ontology) -> dict[str, Any]:
@@ -557,6 +579,10 @@ def _with_names(out: dict[str, Any], named: NodeType | RelationType | Property) 
         out["synonyms"] = list(named.synonyms)
     if named.names:
         out["names"] = dict(named.names)
+    if named.aliases:
+        out["aliases"] = list(named.aliases)
+    if named.provenance is not None:
+        out["provenance"] = provenance_to_mapping(named.provenance)
     return out
 
 
@@ -751,6 +777,8 @@ class _Reader:
             synonyms=self.strings(item, "synonyms", where),
             names=self.names(item, where),
             relation_restrictions=self.restrictions(item, where),
+            aliases=self.labels(item, "aliases", where, what="list of names"),
+            provenance=self.provenance(item, where),
         )
 
     def restrictions(self, item: dict, where: str) -> tuple[RelationRestriction, ...]:
@@ -791,6 +819,8 @@ class _Reader:
             max_count=self.count(item, "max_count", where, nullable=True),
             inverse_of=self.optional_string(item, "inverse_of", where),
             symmetric=self.boolean(item, "symmetric", where),
+            aliases=self.labels(item, "aliases", where, what="list of names"),
+            provenance=self.provenance(item, where),
         )
 
     def parents_view(self, label: str, parents: tuple[str, ...]) -> tuple[str, HygmModel] | None:
@@ -848,6 +878,28 @@ class _Reader:
             minimum=prop.get("minimum"),
             maximum=prop.get("maximum"),
             unit=self.optional_string(prop, "unit", at),
+            aliases=self.labels(prop, "aliases", at, what="list of names"),
+            provenance=self.provenance(prop, at),
+        )
+
+    def provenance(self, item: dict, where: str) -> Provenance | None:
+        return self.provenance_entry(item["provenance"], f"{where} provenance") if "provenance" in item else None
+
+    def provenance_entry(self, raw: Any, where: str) -> Provenance:
+        if not isinstance(raw, dict) or not isinstance(raw.get("source"), str):
+            raise self.fail("invalid_format", where, "must be a mapping with a string 'source'")
+        self.known(raw, _PROVENANCE, where)
+        confidence = raw.get("confidence")
+        if confidence is not None and (isinstance(confidence, bool) or not isinstance(confidence, int | float)):
+            raise self.fail("invalid_format", where, f"confidence must be a number, got {confidence!r}")
+        return self.build(
+            Provenance,
+            where,
+            raw["source"],
+            by=self.optional_string(raw, "by", where),
+            confidence=confidence,
+            version=self.count(raw, "version", where, nullable=False),
+            reviewed=self.boolean(raw, "reviewed", where),
         )
 
     def count(self, item: dict, key: str, where: str, *, nullable: bool) -> int | None:

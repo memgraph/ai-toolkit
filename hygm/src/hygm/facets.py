@@ -146,8 +146,8 @@ def refine(inherited: Property, declared: Property) -> Property:
 
     A redeclaration states what it narrows. `values`, `minimum`, `maximum`,
     `value`, `default` and `unit` it leaves as None, a `min_count` of 0 (not
-    required), and an empty `description`, `synonyms` or `names` come from
-    `inherited`. Its `type`, `max_count`, `iri` and profiles are its own: a model file's reader fills an unstated
+    required), and an empty `description`, `synonyms`, `names` or `aliases` come
+    from `inherited`. Its `type`, `max_count`, `iri`, profiles and `provenance` are its own: a model file's reader fills an unstated
     `type` and `max_count` from the inherited property, since their defaults
     aren't "unstated".
 
@@ -169,6 +169,7 @@ def refine(inherited: Property, declared: Property) -> Property:
         description=declared.description or inherited.description,
         synonyms=declared.synonyms or inherited.synonyms,
         names=declared.names or inherited.names,
+        aliases=declared.aliases or inherited.aliases,
     )
 
 
@@ -179,8 +180,8 @@ def narrowing_problem(inherited: Property, declared: Property) -> str | None:
     counts' minimum, lower their maximum (keeping a multi-valued property
     multi-valued, or to 0 to forbid it), tighten the bounds, and fix a
     `value` the inherited facets allow; an inherited `value` stays. It may
-    change `default`, `description`, `synonyms`, `names`, `unit`, `iri` and
-    profiles. It may not change the type or widen anything.
+    change `default`, `description`, `synonyms`, `names`, `aliases`, `unit`,
+    `iri`, profiles and `provenance`. It may not change the type or widen anything.
     """
     if declared.type != inherited.type:
         return f"changes the type from {inherited.type!r} to {declared.type!r}"
@@ -217,8 +218,8 @@ def narrowing_problem(inherited: Property, declared: Property) -> str | None:
 def merge(a: Property, b: Property) -> Property:
     """The narrowest facets both `a` and `b` allow: a property inherited from two parents (4.7, 4.15).
 
-    Documentation (`description`, `unit`, `synonyms`, `names`, `iri`,
-    profiles) and a `default` come from `a`, else `b`.
+    Documentation (`description`, `unit`, `synonyms`, `names`, `aliases`,
+    `iri`, profiles, `provenance`) and a `default` come from `a`, else `b`.
 
     Raises:
         FacetConflictError: when no value satisfies both.

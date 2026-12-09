@@ -48,10 +48,10 @@ pub use reader::{model_from_value, read_model, ImportResolver, VERSIONS};
 pub use resolve::{resolve_model, resolved_to_json, RESOLVED_FORMAT, RESOLVED_MODEL_VERSION, RESOLVED_VERSION};
 pub use types::{
     is_valid_identifier, Conventions, Import, Individual, Model, Names, NodeType, Ontology, Profiles, Property,
-    PropertyType, RelationRestriction, RelationType, Settings, Side, CASES, NUMBERS,
+    PropertyType, Provenance, RelationRestriction, RelationType, Settings, Side, CASES, NUMBERS, PROVENANCE_SOURCES,
 };
 pub use validation::{validate_model, Issue};
 pub use writer::{
     check_imports, individual_to_value, model_to_json, model_to_value, node_type_to_value, ontology_to_value,
-    property_to_value, relation_type_to_value, restriction_to_value,
+    property_to_value, provenance_to_value, relation_type_to_value, restriction_to_value,
 };

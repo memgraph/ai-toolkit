@@ -129,6 +129,12 @@ pub(crate) fn check_names(names: &Names, what: &str) -> Result<(), ModelError> {
     }
 }
 
+/// `aliases` as former names, each a valid identifier, and `provenance` within its own rules (docs/contract.md, 4.19).
+pub(crate) fn check_aliases(aliases: &[String], provenance: Option<&Provenance>, what: &str) -> Result<(), ModelError> {
+    aliases.iter().try_for_each(|alias| identifier(alias, &format!("alias in {what}")))?;
+    provenance.map_or(Ok(()), |p| p.clone().checked().map(drop))
+}
+
 fn check_counts(min_count: Option<u64>, max_count: Option<u64>, what: &str) -> Result<(), ModelError> {
     match (min_count, max_count) {
         (Some(least), Some(most)) if least > most => Err(ModelError::new(
@@ -136,6 +142,45 @@ fn check_counts(min_count: Option<u64>, max_count: Option<u64>, what: &str) -> R
             format!("{what}: min_count {least} is above max_count {most}"),
         )),
         _ => Ok(()),
+    }
+}
+
+/// Where a fact in a model came from (docs/contract.md, 4.19).
+pub const PROVENANCE_SOURCES: [&str; 5] = ["modeler", "owl", "catalog", "llm", "export"];
+
+/// Where a type or property came from, so a reader can tell a guess from a reviewed fact (docs/contract.md, 4.19).
+///
+/// A type or property without one was written by a Modeler.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Provenance {
+    /// What produced it, one of [`PROVENANCE_SOURCES`].
+    pub source: String,
+    /// The tool or person that produced it.
+    pub by: Option<String>,
+    /// How sure the producer was, from 0 to 1.
+    pub confidence: Option<f64>,
+    /// The version of the model it came in, as its store numbers versions.
+    pub version: Option<u64>,
+    /// A Modeler confirmed it.
+    pub reviewed: bool,
+}
+
+impl Provenance {
+    /// Refused when the source isn't one of [`PROVENANCE_SOURCES`] or the confidence is outside 0 to 1.
+    pub(crate) fn checked(self) -> Result<Self, ModelError> {
+        if !PROVENANCE_SOURCES.contains(&self.source.as_str()) {
+            return Err(ModelError::new(
+                ErrorCode::InvalidFormat,
+                format!("provenance source must be one of {PROVENANCE_SOURCES:?}, got {:?}", self.source),
+            ));
+        }
+        if let Some(confidence) = self.confidence.filter(|c| !(0.0..=1.0).contains(c)) {
+            return Err(ModelError::new(
+                ErrorCode::InvalidFormat,
+                format!("provenance confidence must be from 0 to 1, got {confidence}"),
+            ));
+        }
+        Ok(self)
     }
 }
 
@@ -244,6 +289,10 @@ pub struct Property {
     pub maximum: Option<Json>,
     /// The unit of a numeric value; documentation.
     pub unit: Option<String>,
+    /// Former names, oldest first, that queries may still use (4.19).
+    pub aliases: Vec<String>,
+    /// Where the property came from; None when a Modeler wrote it (4.19).
+    pub provenance: Option<Provenance>,
 }
 
 impl Property {
@@ -266,6 +315,8 @@ impl Property {
             minimum: None,
             maximum: None,
             unit: None,
+            aliases: Vec::new(),
+            provenance: None,
         }
     }
 
@@ -290,6 +341,7 @@ impl Property {
     pub(crate) fn checked_as(mut self, r#type: Result<PropertyType, String>) -> Result<Self, ModelError> {
         identifier(&self.name, "property name")?;
         check_names(&self.names, &format!("Property {:?}", self.name))?;
+        check_aliases(&self.aliases, self.provenance.as_ref(), &format!("Property {:?}", self.name))?;
         if let Some(least) = self.min_count {
             if self.required && least == 0 {
                 return Err(ModelError::new(
@@ -373,6 +425,10 @@ pub struct NodeType {
     pub names: Names,
     /// Relations narrowed for this type's instances.
     pub relation_restrictions: Vec<RelationRestriction>,
+    /// Former labels, oldest first, that queries may still use (4.19).
+    pub aliases: Vec<String>,
+    /// Where the type came from; None when a Modeler wrote it (4.19).
+    pub provenance: Option<Provenance>,
 }
 
 impl NodeType {
@@ -384,6 +440,7 @@ impl NodeType {
     pub(crate) fn checked(self) -> Result<Self, ModelError> {
         identifier(&self.label, "node label")?;
         check_names(&self.names, &format!("Node type {:?}", self.label))?;
+        check_aliases(&self.aliases, self.provenance.as_ref(), &format!("Node type {:?}", self.label))?;
         Ok(self)
     }
 
@@ -422,6 +479,10 @@ pub struct RelationType {
     pub inverse_of: Option<String>,
     /// `(a)-[:R]->(b)` implies `(b)-[:R]->(a)`.
     pub symmetric: bool,
+    /// Former labels, oldest first, that queries may still use (4.19).
+    pub aliases: Vec<String>,
+    /// Where the type came from; None when a Modeler wrote it (4.19).
+    pub provenance: Option<Provenance>,
 }
 
 impl RelationType {
@@ -429,6 +490,7 @@ impl RelationType {
         identifier(&self.label, "relation type")?;
         let what = format!("Relation type {:?}", self.label);
         check_names(&self.names, &what)?;
+        check_aliases(&self.aliases, self.provenance.as_ref(), &what)?;
         check_counts(Some(self.min_count), self.max_count, &what)?;
         if let Some(inverse) = &self.inverse_of {
             identifier(inverse, "relation type")?;

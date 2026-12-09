@@ -41,7 +41,10 @@
         "properties": [
           {
             "name": "id",
-            "required": true
+            "required": true,
+            "aliases": [
+              "customer_id"
+            ]
           },
           {
             "name": "tier",
@@ -99,7 +102,10 @@
         "properties": [
           {
             "name": "code",
-            "required": true
+            "required": true,
+            "aliases": [
+              "sku"
+            ]
           },
           {
             "name": "weight",

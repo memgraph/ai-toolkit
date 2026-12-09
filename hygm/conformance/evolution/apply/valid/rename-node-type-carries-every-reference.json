@@ -57,6 +57,9 @@
             "relation": "placed",
             "min_count": 1
           }
+        ],
+        "aliases": [
+          "Customer"
         ]
       },
       {

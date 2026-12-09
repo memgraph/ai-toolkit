@@ -1,0 +1,13 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "set_provenance",
+      "kind": "relation",
+      "label": "sells",
+      "provenance": {
+        "source": "llm"
+      }
+    }
+  ]
+}

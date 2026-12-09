@@ -1,0 +1,67 @@
+version: 2
+node_types:
+  - label: Party
+    description: Any person or organization the shop deals with
+    properties:
+      - {name: name, description: Display name}
+      - {name: email}
+  - label: Account
+    description: A party that has placed at least one order
+    parents: [Party]
+    key: [account_id]
+    iri: https://example.org/shop#Customer
+    aliases: [Customer, Client]
+    properties:
+      - {name: account_id, required: true, aliases: [customer_id]}
+      - {name: tier, values: [standard, gold, platinum]}
+      - {name: email, description: The billing address, required: true}
+    relation_restrictions:
+      - {relation: ordered, min_count: 1}
+  - label: Supplier
+    description: A party the shop buys from
+    parents: [Party]
+  - label: Order
+    description: A purchase a customer made
+    key: [order_id]
+    properties:
+      - {name: order_id, required: true}
+      - {name: total, type: decimal, minimum: 0, provenance: {source: catalog, by: hygm catalog, confidence: 0.7}}
+  - label: Product
+    description: Something the shop sells
+    provenance: {source: llm, by: hygm derivation, version: 4, reviewed: true}
+    properties:
+      - {name: sku, required: true}
+      - {name: weight, type: float, unit: kg}
+    profiles:
+      learning: {protected: true}
+relation_types:
+  - label: ordered
+    description: The customer placed the order
+    start_labels: [Account]
+    end_labels: [Order]
+    aliases: [placed]
+    properties:
+      - {name: at, type: datetime}
+  - label: placed_by
+    description: The order was placed by the customer
+    start_labels: [Order]
+    end_labels: [Account]
+    inverse_of: ordered
+  - label: contains
+    description: The order contains the product
+    start_labels: [Order]
+    end_labels: [Product]
+  - label: supplies
+    description: The supplier supplies the product
+    start_labels: [Supplier]
+    end_labels: [Product]
+profiles:
+  conversation: {speaker: Account}
+individuals:
+  - id: gift_card
+    type: Product
+    properties: {sku: GIFT}
+  - id: house_brand
+    type: Supplier
+    properties: {name: House brand}
+    relations: {supplies: [gift_card]}
