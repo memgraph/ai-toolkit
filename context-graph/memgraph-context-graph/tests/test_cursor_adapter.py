@@ -59,6 +59,18 @@ def test_cursor_uses_conversation_id_and_maps_agent_activity():
     assert message.role == "assistant"
 
 
+def test_cursor_falls_back_to_session_id_past_an_empty_conversation_id():
+    link = AgentLink()
+    connector = _RecordingConnector()
+    link.add_connector(connector)
+
+    CursorHooksAdapter(link).handle_payload(
+        {"hook_event_name": "afterAgentResponse", "conversation_id": "", "session_id": "session-1", "text": "Done"}
+    )
+
+    assert [event.session_id for event in connector.events] == ["session-1"]
+
+
 def test_cursor_init_writes_versioned_hooks_file(tmp_path):
     init(tmp_path, ["actions-graph"], hook_command="capture", timeout=7)
 
