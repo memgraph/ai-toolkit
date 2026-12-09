@@ -1,0 +1,5 @@
+version: 2
+node_types:
+  - {label: Wine, description: a wine}
+relation_types:
+  - {label: pairs_with, description: goes well with, provenance: {source: llm, reviewed: "yes please"}}

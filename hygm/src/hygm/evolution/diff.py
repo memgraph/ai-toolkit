@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..types import HygmModel, NodeType, Property, RelationType
+from .apply import apply
 from .operations import (
     AddIndividual,
     AddNodeType,
@@ -20,7 +21,11 @@ from .operations import (
     RemoveNodeType,
     RemoveProperty,
     RemoveRelationType,
+    RenameNodeType,
+    RenameProperty,
+    RenameRelationType,
     SetAbstract,
+    SetAliases,
     SetDescription,
     SetDisjointWith,
     SetEndpoints,
@@ -34,6 +39,7 @@ from .operations import (
     SetParents,
     SetProfile,
     SetProperty,
+    SetProvenance,
     SetRelationCounts,
     SetRelationRestrictions,
     SetSymmetric,
@@ -44,18 +50,22 @@ from .operations import (
 def diff(a: HygmModel, b: HygmModel) -> tuple[Operation, ...]:
     """The operations that turn `a` into `b`: ``apply(a, diff(a, b)) == b``.
 
-    A rename can't be told from a removal and an addition with the same
-    definition, so diff never emits one: a renamed type, property or
-    individual comes out as remove plus add. A caller that knows better (a
-    user's edit, derivation's merges) records its own operations instead.
+    A rename is told from a removal and an addition by `b`'s aliases (4.19):
+    a type of `b` that `a` lacks, with an alias naming a type of `a` that
+    `b` lacks, is that type renamed, and likewise a property within one
+    type. Of several such aliases the latest wins. Anything else renamed,
+    individuals included, comes out as remove plus add; a caller that knows
+    better (derivation's merges) records its own operations instead.
 
     The list is meant to be applied whole, as apply() does, validating only
-    the result: it removes what `b` lacks first, then adds and changes types
-    and individuals, then fixes the order, and a step in between may name
-    something a later step adds. A type added whole, or a property or
-    individual set whole, carries every key.
+    the result: it renames first, then removes what `b` lacks, then adds and
+    changes types and individuals, then fixes the order, and a step in
+    between may name something a later step adds. A type added whole, or a
+    property or individual set whole, carries every key.
     """
-    ops: list[Operation] = []
+    renames = _renames(a, b)
+    a = apply(a, renames, validate=False)
+    ops: list[Operation] = list(renames)
     b_nodes = {t.label: t for t in b.node_types}
     b_relations = {r.label: r for r in b.relation_types}
     b_individuals = {i.id: i for i in b.individuals}
@@ -89,6 +99,44 @@ def diff(a: HygmModel, b: HygmModel) -> tuple[Operation, ...]:
     if _kept_order(tuple(a_individuals), b_ids) != b_ids:
         ops.append(OrderIndividuals(b_ids))
     return tuple(ops)
+
+
+def _renames(a: HygmModel, b: HygmModel) -> list[Operation]:
+    """The renames `b`'s aliases record (4.19): types first, then properties, each applied before the next is sought."""
+    ops: list[Operation] = []
+    for t in b.node_types:
+        former = _former(t.aliases, t.label, a.node_labels(), b.node_labels())
+        if former is not None:
+            ops.append(RenameNodeType(former, t.label))
+    for r in b.relation_types:
+        former = _former(r.aliases, r.label, a.relation_labels(), b.relation_labels())
+        if former is not None:
+            ops.append(RenameRelationType(former, r.label))
+    a = apply(a, ops, validate=False)
+    kinds: tuple[tuple[Kind, tuple[NodeType | RelationType, ...]], ...] = (
+        ("node", b.node_types),
+        ("relation", b.relation_types),
+    )
+    for kind, b_types in kinds:
+        for t in b_types:
+            for prop in t.properties:
+                before = a.node_type(t.label) if kind == "node" else a.relation_type(t.label)
+                if before is None:
+                    continue
+                names = tuple(p.name for p in before.properties)
+                former = _former(prop.aliases, prop.name, names, tuple(p.name for p in t.properties))
+                if former is not None:
+                    rename = RenameProperty(kind, t.label, former, prop.name)
+                    ops.append(rename)
+                    a = apply(a, [rename], validate=False)
+    return ops
+
+
+def _former(aliases: tuple[str, ...], name: str, before: tuple[str, ...], after: tuple[str, ...]) -> str | None:
+    """The latest of `aliases` naming what `before` has and `after` lacks, if `name` is new; else None."""
+    if name in before:
+        return None
+    return next((alias for alias in reversed(aliases) if alias in before and alias not in after), None)
 
 
 def _kept_order(before: Sequence[str], after: Sequence[str]) -> tuple[str, ...]:
@@ -144,6 +192,10 @@ def _name_changes(kind: Kind, a: NodeType | RelationType, b: NodeType | Relation
         ops.append(SetSynonyms(kind, b.label, b.synonyms))
     if a.names != b.names:
         ops.append(SetNames(kind, b.label, b.names))
+    if a.aliases != b.aliases:
+        ops.append(SetAliases(kind, b.label, b.aliases))
+    if a.provenance != b.provenance:
+        ops.append(SetProvenance(kind, b.label, b.provenance))
     return ops
 
 

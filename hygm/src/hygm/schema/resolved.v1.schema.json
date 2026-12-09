@@ -102,6 +102,12 @@
         "names": {
           "$ref": "#/$defs/names"
         },
+        "aliases": {
+          "$ref": "#/$defs/labels"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
         "relation_restrictions": {
           "type": "array",
           "items": {
@@ -174,6 +180,12 @@
         },
         "names": {
           "$ref": "#/$defs/names"
+        },
+        "aliases": {
+          "$ref": "#/$defs/labels"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
         },
         "profiles": {
           "$ref": "#/$defs/relation_profiles"
@@ -255,6 +267,12 @@
         },
         "names": {
           "$ref": "#/$defs/names"
+        },
+        "aliases": {
+          "$ref": "#/$defs/labels"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
         },
         "profiles": {
           "$ref": "#/$defs/property_profiles"
@@ -537,6 +555,40 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "modeler",
+            "owl",
+            "catalog",
+            "llm",
+            "export"
+          ]
+        },
+        "by": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "reviewed": {
+          "type": "boolean"
+        }
       }
     },
     "names": {

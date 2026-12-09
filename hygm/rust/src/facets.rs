@@ -176,8 +176,8 @@ fn or_inherited<T: Clone>(declared: &Option<T>, inherited: &Option<T>) -> Option
 /// `declared`, redeclaring `inherited` in a subtype, with what it leaves unstated inherited (4.15).
 ///
 /// `values`, the bounds, `value`, `default` and `unit` it leaves unset, a
-/// least count of 0, and an empty description, synonyms or names come from
-/// `inherited`. Its type, `max_count`, IRI and profiles are its own.
+/// least count of 0, and an empty description, synonyms, names or aliases come
+/// from `inherited`. Its type, `max_count`, IRI, profiles and provenance are its own.
 ///
 /// # Errors
 /// When the inherited facets contradict the declared ones, such as an
@@ -200,6 +200,7 @@ pub(crate) fn refine(inherited: &Property, declared: &Property) -> Result<Proper
             .clone(),
         synonyms: if declared.synonyms.is_empty() { &inherited.synonyms } else { &declared.synonyms }.clone(),
         names: if declared.names.is_empty() { &inherited.names } else { &declared.names }.clone(),
+        aliases: if declared.aliases.is_empty() { &inherited.aliases } else { &declared.aliases }.clone(),
         ..declared.clone()
     }
     .checked()

@@ -1,0 +1,17 @@
+{
+  "model": "../../../models/shop.model.yaml",
+  "operations": [
+    {
+      "op": "rename_node_type",
+      "label": "Customer",
+      "to": "Client"
+    },
+    {
+      "op": "add_node_type",
+      "node_type": {
+        "label": "Customer",
+        "description": "Reuses a name queries still mean Client by"
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ from dataclasses import fields, replace
 from typing import Any
 
 from ..errors import ModelError
-from ..format import _own_types, property_to_mapping
+from ..format import _own_types, property_to_mapping, provenance_to_mapping
 from ..types import HygmModel, Individual, NodeType, Property, RelationRestriction, RelationType
 from .owl import HYGM, json_literal
 
@@ -135,7 +135,7 @@ class _Exporter:
         self.graph.add((subject, predicate, value))
 
     def text(self, subject: Any, name: str, item: NodeType | RelationType | Property) -> None:
-        """A label, description, names and synonyms; the description even when empty if names stand beside it."""
+        """A label, description, names, synonyms, aliases and provenance; the description even when empty if names stand beside it."""
         if local_name(str(subject)) != name:
             self.add(subject, self.HYGM.name, self.Literal(name))
         if item.description or item.names:
@@ -144,6 +144,11 @@ class _Exporter:
             self.add(subject, self.RDFS.label, self.Literal(text, lang=tag))
         for synonym in item.synonyms:
             self.add(subject, self.SKOS.altLabel, self.Literal(synonym))
+        if item.aliases:
+            # JSON, not one annotation per alias: OWL keeps no order, and aliases are oldest first.
+            self.add(subject, self.HYGM.aliases, self.Literal(json_literal(list(item.aliases))))
+        if item.provenance is not None:
+            self.add(subject, self.HYGM.provenance, self.Literal(json_literal(provenance_to_mapping(item.provenance))))
         if item.profiles:
             self.add(subject, self.HYGM.profiles, self.Literal(json_literal(dict(item.profiles))))
 

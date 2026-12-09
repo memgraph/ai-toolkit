@@ -21,7 +21,10 @@
             "description": "Display name"
           },
           {
-            "name": "mail"
+            "name": "mail",
+            "aliases": [
+              "email"
+            ]
           }
         ]
       },

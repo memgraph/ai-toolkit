@@ -1,0 +1,58 @@
+{
+  "a": "../models/shop.model.yaml",
+  "b": "../models/shop-renamed.model.yaml",
+  "operations": [
+    {
+      "op": "rename_node_type",
+      "label": "Customer",
+      "to": "Account"
+    },
+    {
+      "op": "rename_relation_type",
+      "label": "placed",
+      "to": "ordered"
+    },
+    {
+      "op": "rename_property",
+      "kind": "node",
+      "label": "Account",
+      "name": "customer_id",
+      "to": "account_id"
+    },
+    {
+      "op": "set_aliases",
+      "kind": "node",
+      "label": "Account",
+      "aliases": [
+        "Customer",
+        "Client"
+      ]
+    },
+    {
+      "op": "set_property",
+      "kind": "node",
+      "label": "Order",
+      "property": {
+        "name": "total",
+        "type": "decimal",
+        "minimum": 0,
+        "provenance": {
+          "source": "catalog",
+          "by": "hygm catalog",
+          "confidence": 0.7
+        }
+      }
+    },
+    {
+      "op": "set_provenance",
+      "kind": "node",
+      "label": "Product",
+      "provenance": {
+        "source": "llm",
+        "by": "hygm derivation",
+        "version": 4,
+        "reviewed": true
+      }
+    }
+  ]
+}

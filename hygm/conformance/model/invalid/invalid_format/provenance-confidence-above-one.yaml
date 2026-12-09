@@ -1,0 +1,6 @@
+version: 2
+node_types:
+  - label: Customer
+    description: a customer
+    properties:
+      - {name: tier, provenance: {source: llm, confidence: 1.5}}

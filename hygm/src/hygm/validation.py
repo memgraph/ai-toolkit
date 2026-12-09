@@ -92,9 +92,9 @@ def validate_model(model: "HygmModel") -> ValidationResult:
     properties (`count_conflict` for a list) and no type has two keys; `disjoint_with` names
     declared node types (`unknown_type`), no type is disjoint with itself or
     an ancestor, and no two disjoint types share a descendant
-    (`disjoint_conflict`); no synonym equals, ignoring case, another type's
-    label or synonym, nor another property's name or synonym on the same
-    type (`duplicate_name`); `inverse_of` and restrictions name declared
+    (`disjoint_conflict`); no synonym or alias equals, ignoring case, another
+    type's label, synonym or alias, nor another property's on the same type
+    (`duplicate_name`); `inverse_of` and restrictions name declared
     relation types (`unknown_type`); inverse relations have swapped
     endpoints, a relation has at most one inverse, and a symmetric one equal
     endpoints (`inverse_conflict`); a relation restriction names a relation
@@ -364,7 +364,7 @@ def _check_disjointness(model: "HygmModel", result: ValidationResult) -> None:
 
 
 def _check_synonyms(model: "HygmModel", result: ValidationResult) -> None:
-    """One concept, one name: a synonym can't name another type, or another property of the same type."""
+    """One concept, one name: a synonym or alias can't name another type, or another property of the same type."""
     _check_names_among("node type", model.node_types, result)
     _check_names_among("relation type", model.relation_types, result)
     for owner in model.node_types:
@@ -383,15 +383,15 @@ def _check_names_among(kind: str, named: Any, result: ValidationResult) -> None:
     for item in named:
         identifier = getattr(item, "label", None) or item.name
         owners.setdefault(identifier.casefold(), {}).setdefault(identifier, False)
-        for synonym in item.synonyms:
-            owners.setdefault(synonym.casefold(), {})[identifier] = True
+        for other in (*item.synonyms, *item.aliases):
+            owners.setdefault(other.casefold(), {})[identifier] = True
     for name, holders in owners.items():
         if len(holders) > 1 and any(holders.values()):
             result.add_issue(
                 _critical(
                     "duplicate_name",
                     ValidationCategory.CONSISTENCY,
-                    f"The name {name!r} is the label or a synonym of more than one {kind}: {sorted(holders)}",
+                    f"The name {name!r} is the label, a synonym or an alias of more than one {kind}: {sorted(holders)}",
                 )
             )
 

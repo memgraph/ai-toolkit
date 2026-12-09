@@ -25,6 +25,8 @@ from ..format import (
     ontology_to_mapping,
     property_from_mapping,
     property_to_mapping,
+    provenance_from_mapping,
+    provenance_to_mapping,
     relation_type_from_mapping,
     relation_type_to_mapping,
     restriction_from_mapping,
@@ -36,6 +38,7 @@ from ..types import (
     NodeType,
     Ontology,
     Property,
+    Provenance,
     RelationRestriction,
     RelationType,
     _count,
@@ -87,7 +90,10 @@ class RemoveNodeType:
 
 @dataclass(frozen=True)
 class RenameNodeType:
-    """Rename node type `label` to `to`, and every parent, endpoint and profile setting naming it."""
+    """Rename node type `label` to `to`, and every parent, endpoint and profile setting naming it.
+
+    `label` becomes the last of the type's aliases, and `to` stops being one (4.19).
+    """
 
     op: ClassVar[str] = "rename_node_type"
     label: str
@@ -135,7 +141,7 @@ class RemoveRelationType:
 
 @dataclass(frozen=True)
 class RenameRelationType:
-    """Rename relation type `label` to `to`."""
+    """Rename relation type `label` to `to`; `label` becomes the last of its aliases, as for a node type."""
 
     op: ClassVar[str] = "rename_relation_type"
     label: str
@@ -196,7 +202,9 @@ class RenameProperty:
     """Rename property `name` of the `kind` type `label` to `to`.
 
     On a node type the rename also reaches every descendant that redeclares
-    the property, and every key among them naming it.
+    the property, and every key among them naming it. `name` becomes the
+    last of the property's aliases, and of a redeclaration's that states
+    its own (4.19).
     """
 
     op: ClassVar[str] = "rename_property"
@@ -435,6 +443,41 @@ class SetSynonyms:
 
 
 @dataclass(frozen=True)
+class SetAliases:
+    """Set the former labels of the `kind` type `label` (4.19); removing one frees the name for reuse."""
+
+    op: ClassVar[str] = "set_aliases"
+    kind: Kind
+    label: str
+    aliases: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _kind(self.kind)
+        _identifier(self.label, f"{self.kind} label")
+        _tuple(self, "aliases")
+        for alias in self.aliases:
+            _identifier(alias, "alias")
+
+
+@dataclass(frozen=True)
+class SetProvenance:
+    """Set, or with None clear, where the `kind` type `label` came from (4.19).
+
+    A consumer that knows a person confirmed or changed the type sets
+    `reviewed`; operations don't know who applies them.
+    """
+
+    op: ClassVar[str] = "set_provenance"
+    kind: Kind
+    label: str
+    provenance: Provenance | None
+
+    def __post_init__(self) -> None:
+        _kind(self.kind)
+        _identifier(self.label, f"{self.kind} label")
+
+
+@dataclass(frozen=True)
 class SetNames:
     """Set the display names, by language tag, of the `kind` type `label` (4.13)."""
 
@@ -576,6 +619,8 @@ Operation = (
     | SetAbstract
     | SetDisjointWith
     | SetSynonyms
+    | SetAliases
+    | SetProvenance
     | SetNames
     | SetRelationRestrictions
     | SetRelationCounts
@@ -616,6 +661,8 @@ OPERATIONS: dict[str, type[Operation]] = {
         SetAbstract,
         SetDisjointWith,
         SetSynonyms,
+        SetAliases,
+        SetProvenance,
         SetNames,
         SetRelationRestrictions,
         SetRelationCounts,
@@ -635,6 +682,7 @@ _EMBEDDED: dict[str, tuple[Callable[[Any], Any], Callable[[Any, str], Any]]] = {
     "property": (property_to_mapping, property_from_mapping),
     "individual": (individual_to_mapping, individual_from_mapping),
     "ontology": (ontology_to_mapping, ontology_from_mapping),
+    "provenance": (provenance_to_mapping, provenance_from_mapping),
 }
 
 

@@ -1,0 +1,136 @@
+{
+  "format": "hygm-resolved",
+  "version": 1,
+  "model_version": 2,
+  "node_types": [
+    {
+      "label": "Party",
+      "description": "Any person or organization the shop deals with",
+      "properties": [
+        {
+          "name": "name",
+          "type": "string",
+          "aliases": [
+            "display_name"
+          ],
+          "declared_by": "Party"
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "provenance": {
+            "source": "llm",
+            "by": "hygm derivation",
+            "confidence": 0.62,
+            "version": 3
+          },
+          "declared_by": "Party"
+        }
+      ]
+    },
+    {
+      "label": "Account",
+      "description": "A party that has placed at least one order",
+      "parents": [
+        "Party"
+      ],
+      "ancestors": [
+        "Party"
+      ],
+      "key": [
+        "account_id"
+      ],
+      "properties": [
+        {
+          "name": "name",
+          "type": "string",
+          "aliases": [
+            "display_name"
+          ],
+          "declared_by": "Party"
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "required": true,
+          "provenance": {
+            "source": "modeler",
+            "by": "ante"
+          },
+          "declared_by": "Party"
+        },
+        {
+          "name": "account_id",
+          "type": "string",
+          "required": true,
+          "aliases": [
+            "customer_id"
+          ],
+          "provenance": {
+            "source": "catalog",
+            "by": "hygm catalog 0.4"
+          },
+          "declared_by": "Account"
+        }
+      ],
+      "aliases": [
+        "Client",
+        "Customer"
+      ],
+      "provenance": {
+        "source": "catalog",
+        "by": "hygm catalog 0.4",
+        "confidence": 0.9,
+        "version": 2,
+        "reviewed": true
+      }
+    },
+    {
+      "label": "Order",
+      "description": "A purchase an account made",
+      "provenance": {
+        "source": "owl"
+      }
+    }
+  ],
+  "relation_types": [
+    {
+      "label": "placed",
+      "description": "The account placed the order",
+      "start_labels": [
+        "Account"
+      ],
+      "end_labels": [
+        "Order"
+      ],
+      "start_types": [
+        "Account"
+      ],
+      "end_types": [
+        "Order"
+      ],
+      "properties": [
+        {
+          "name": "placed_at",
+          "type": "datetime",
+          "aliases": [
+            "at"
+          ],
+          "provenance": {
+            "source": "llm",
+            "confidence": 0.4
+          },
+          "declared_by": "placed"
+        }
+      ],
+      "aliases": [
+        "ordered"
+      ],
+      "provenance": {
+        "source": "export",
+        "by": "structured2graph",
+        "confidence": 1.0
+      }
+    }
+  ]
+}
