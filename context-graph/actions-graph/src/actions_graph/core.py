@@ -121,8 +121,6 @@ class ActionsGraph:
             **kwargs: Forwarded to Memgraph() when memgraph is None.
         """
         self._db = memgraph or Memgraph(**kwargs)
-        # FOLLOWED_BY is one chain per container: ("session", session_id) or ("agent", agent_id).
-        self._last_action_id: dict[tuple[str, str], str] = {}
         # Claude Code names the subagent-launching tool "Agent"; other surfaces call it "Task".
         self.agent_spawning_tool_names: set[str] = {"Agent", "Task"}
 
@@ -161,7 +159,6 @@ class ActionsGraph:
     def clear(self) -> None:
         """Remove all session and action data from the graph."""
         self._db.query("MATCH (n) WHERE n:Session OR n:Agent OR n:Action DETACH DELETE n;")
-        self._last_action_id.clear()
 
     # An Agent belongs to one session unless an SDK adapter names it by a name every run
     # shares (``agent.name``), and its Actions carry no session id; so only an Agent no
@@ -221,7 +218,6 @@ class ActionsGraph:
             "MATCH (:Session {session_id: $session_id})-[:HAS_AGENT]->(agent:Agent) RETURN count(agent) AS n",
             params={"session_id": session_id},
         )
-        self._last_action_id.pop(("session", session_id), None)
         agents, nested = (owned[0]["agents"], owned[0]["actions"] or 0) if owned else (0, 0)
         return {
             "actions": actions[0]["n"] + nested,
@@ -399,8 +395,6 @@ class ActionsGraph:
             """,
             params=params,
         )
-
-        self._last_action_id.pop(("session", session_id), None)
 
         return self.get_session(session_id)
 
@@ -603,8 +597,6 @@ class ActionsGraph:
             },
         )
 
-        self._last_action_id.pop(("agent", agent_id), None)
-
         return self.get_agent(agent_id)
 
     def get_agent(self, agent_id: str) -> Agent | None:
@@ -726,9 +718,9 @@ class ActionsGraph:
     def record_action(self, action: Action, *, container_agent_id: str | None = None) -> Action:
         """Record an action in the graph.
 
-        Creates the action node, links it to its container, and creates a
-        temporal FOLLOWED_BY relationship with the previous action in that
-        same container. An action whose action_id is already stored (the same
+        Creates the action node, links it to its container, and puts it into
+        that container's FOLLOWED_BY chain by timestamp, not by when it
+        arrives (see :meth:`_add_to_container`). An action whose action_id is already stored (the same
         event delivered twice) is not recorded again.
 
         Args:
@@ -745,11 +737,6 @@ class ActionsGraph:
         container_agent_id = (
             container_agent_id if container_agent_id and self._agent_exists(container_agent_id) else None
         )
-        container_key = ("agent", container_agent_id) if container_agent_id else ("session", action.session_id)
-        last_action_id = self._last_action_id.get(container_key) or self._find_last_action_id(
-            action.session_id, container_agent_id=container_agent_id
-        )
-
         type_labels = self._get_type_labels(action)
         labels_str = ":Action" + "".join(f":{lbl}" for lbl in type_labels)
 
@@ -815,36 +802,7 @@ class ActionsGraph:
         if not created:
             return action
 
-        if container_agent_id:
-            self._db.query(
-                """
-                MATCH (ag:Agent {agent_id: $agent_id})
-                MATCH (a:Action {action_id: $action_id})
-                MERGE (ag)-[:HAS_ACTION]->(a)
-                """,
-                params={"agent_id": container_agent_id, "action_id": action.action_id},
-            )
-        else:
-            self._db.query(
-                """
-                MATCH (s:Session {session_id: $session_id})
-                MATCH (a:Action {action_id: $action_id})
-                MERGE (s)-[:HAS_ACTION]->(a)
-                """,
-                params={"session_id": action.session_id, "action_id": action.action_id},
-            )
-
-        if last_action_id:
-            self._db.query(
-                """
-                MATCH (prev:Action {action_id: $prev_id})
-                MATCH (curr:Action {action_id: $curr_id})
-                MERGE (prev)-[:FOLLOWED_BY]->(curr)
-                """,
-                params={"prev_id": last_action_id, "curr_id": action.action_id},
-            )
-
-        self._last_action_id[container_key] = action.action_id
+        self._add_to_container(action.action_id, container_agent_id=container_agent_id, session_id=action.session_id)
 
         if action.parent_action_id:
             self._db.query(
@@ -858,30 +816,62 @@ class ActionsGraph:
 
         return action
 
-    def _find_last_action_id(self, session_id: str, *, container_agent_id: str | None = None) -> str | None:
+    # Membership and chain position are one write, so no other writer ever sees an
+    # action in its container but not yet in the chain (it would take it for the
+    # tail). Concurrent writers into one container must also run one at a time, or
+    # each splices against a snapshot missing the other's action and the chain
+    # forks. Memgraph lets two transactions add edges to one node, but aborts the
+    # second of two that set its property, even to the value it has: so the
+    # container's key is set to itself, and the driver's managed transaction
+    # retries the aborted writer after the first commits. The container label and
+    # key are fixed strings; every value is a parameter.
+    _ADD_TO_CONTAINER = """
+        MATCH (c:{label} {{{key}: $container_id}})
+        SET c.{key} = c.{key}
+        WITH c
+        MATCH (curr:Action {{action_id: $action_id}})
+        MERGE (c)-[:HAS_ACTION]->(curr)
+        WITH c, curr
+        OPTIONAL MATCH (c)-[:HAS_ACTION]->(p:Action)
+        WHERE p <> curr AND p.timestamp <= curr.timestamp
+        OPTIONAL MATCH (p)-[:FOLLOWED_BY]->(after_p:Action)
+        WITH c, curr, p, after_p
+        ORDER BY CASE WHEN after_p IS NULL OR after_p.timestamp > curr.timestamp THEN 0 ELSE 1 END,
+                 p.timestamp DESC
+        WITH c, curr, collect(p)[0] AS pred
+        OPTIONAL MATCH (c)-[:HAS_ACTION]->(head:Action)
+        WHERE pred IS NULL AND head <> curr AND NOT (:Action)-[:FOLLOWED_BY]->(head)
+        WITH curr, pred, head
+        ORDER BY head.timestamp
+        WITH curr, pred, collect(head)[0] AS head
+        OPTIONAL MATCH (pred)-[old:FOLLOWED_BY]->(succ:Action)
+        WITH curr, pred, old, coalesce(succ, head) AS next
+        DELETE old
+        FOREACH (_ IN CASE WHEN pred IS NULL THEN [] ELSE [1] END | MERGE (pred)-[:FOLLOWED_BY]->(curr))
+        FOREACH (_ IN CASE WHEN next IS NULL THEN [] ELSE [1] END | MERGE (curr)-[:FOLLOWED_BY]->(next))
+    """
+
+    def _add_to_container(self, action_id: str, *, container_agent_id: str | None, session_id: str) -> None:
+        """Link the stored action *action_id* under its container, and into its FOLLOWED_BY chain by timestamp.
+
+        The container is the Agent *container_agent_id* if given, else the
+        Session *session_id*; if that node doesn't exist, nothing is linked.
+
+        Hooks don't write in the order things happened: parallel tool calls run
+        theirs at once, and a hook run in the background can land after the
+        next one. So the action goes after the latest action stamped no later
+        than it (after any it ties with, keeping arrival order for a tie), and
+        before whatever followed that one; first in the chain if nothing is
+        earlier.
+        """
         if container_agent_id:
-            rows = self._db.query(
-                """
-                MATCH (ag:Agent {agent_id: $agent_id})-[:HAS_ACTION]->(a:Action)
-                RETURN a.action_id AS action_id
-                ORDER BY a.timestamp DESC
-                LIMIT 1
-                """,
-                params={"agent_id": container_agent_id},
-            )
+            label, key, container_id = "Agent", "agent_id", container_agent_id
         else:
-            rows = self._db.query(
-                """
-                MATCH (s:Session {session_id: $session_id})-[:HAS_ACTION]->(a:Action)
-                RETURN a.action_id AS action_id
-                ORDER BY a.timestamp DESC
-                LIMIT 1
-                """,
-                params={"session_id": session_id},
-            )
-        if not rows:
-            return None
-        return rows[0]["action_id"]
+            label, key, container_id = "Session", "session_id", session_id
+        self._db.query(
+            self._ADD_TO_CONTAINER.format(label=label, key=key),
+            params={"container_id": container_id, "action_id": action_id},
+        )
 
     def record_tool_call(
         self,
