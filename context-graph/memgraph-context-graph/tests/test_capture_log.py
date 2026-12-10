@@ -292,7 +292,9 @@ def test_the_hook_client_retries_a_conflicting_write_after_a_short_delay():
     from memgraph_context_graph.hooks.runner import HOOK_RETRY_DELAY, _hook_memgraph
     from memgraph_toolbox.api.memgraph import MEMGRAPH_ENV_DEFAULTS
 
-    db = _hook_memgraph(dict(MEMGRAPH_ENV_DEFAULTS))
+    db = _hook_memgraph(
+        {**MEMGRAPH_ENV_DEFAULTS, "MEMGRAPH_URL": os.environ.get("MEMGRAPH_URL", "bolt://localhost:7687")}
+    )
     try:
         # The driver keeps its session defaults on a private attribute; no public accessor exists.
         assert db.driver._default_workspace_config.initial_retry_delay == HOOK_RETRY_DELAY
