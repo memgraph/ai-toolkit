@@ -284,22 +284,29 @@ def test_a_blackholed_memgraph_fails_inside_the_hook_timeout(monkeypatch, tmp_pa
     assert [line["stage"] for line in _lines(_capture_log_in_tmp)] == ["connect"]
 
 
-def test_the_hook_client_retries_a_conflicting_write_after_a_short_delay():
+def test_the_hook_client_retries_a_conflicting_write_after_a_short_delay(monkeypatch):
     """Parallel tool calls' hooks take turns writing one session; the driver's 1 s first retry delay was per turn.
 
-    ``initial_retry_delay`` isn't in the driver's documented API, so this guards that it is still read.
+    ``initial_retry_delay`` isn't in the driver's documented API, so this guards that the driver still reads it.
+    Building a driver doesn't connect, so no Memgraph is needed.
     """
+    import neo4j
+
     from memgraph_context_graph.hooks.runner import HOOK_RETRY_DELAY, _hook_memgraph
+    from memgraph_toolbox.api import memgraph as toolbox
     from memgraph_toolbox.api.memgraph import MEMGRAPH_ENV_DEFAULTS
 
-    db = _hook_memgraph(
-        {**MEMGRAPH_ENV_DEFAULTS, "MEMGRAPH_URL": os.environ.get("MEMGRAPH_URL", "bolt://localhost:7687")}
-    )
+    clients = []
+    monkeypatch.setattr(toolbox, "Memgraph", lambda **kwargs: clients.append(kwargs))
+    _hook_memgraph(dict(MEMGRAPH_ENV_DEFAULTS))
+    (client,) = clients
+
+    driver = neo4j.GraphDatabase.driver(client["url"], **client["driver_config"])
     try:
         # The driver keeps its session defaults on a private attribute; no public accessor exists.
-        assert db.driver._default_workspace_config.initial_retry_delay == HOOK_RETRY_DELAY
+        assert driver._default_workspace_config.initial_retry_delay == HOOK_RETRY_DELAY
     finally:
-        db.close()
+        driver.close()
 
 
 def test_a_hook_blocked_past_its_deadline_answers_and_logs_where(tmp_path):
