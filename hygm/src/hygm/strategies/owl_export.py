@@ -6,6 +6,7 @@ a multi-valued annotation's values sorted.
 """
 
 from dataclasses import fields, replace
+from io import BytesIO
 from typing import Any
 
 from ..errors import ModelError
@@ -62,7 +63,27 @@ def model_to_owl(model: HygmModel, *, format: str = "turtle", base: str = DEFAUL
         raise ImportError("OWL export needs rdflib: install `hygm[owl]`")
     if not base.endswith(("#", "/")):
         raise ValueError(f"base must end in '#' or '/', got {base!r}")
-    return _Exporter(model, base).write().serialize(format=format)
+    graph = _Exporter(model, base).write()
+    if format in ("turtle", "ttl", "text/turtle"):
+        return _serialize_turtle(graph)
+    return graph.serialize(format=format)
+
+
+def _serialize_turtle(graph: Any) -> str:
+    from rdflib.namespace import XSD
+    from rdflib.plugins.serializers.turtle import TurtleSerializer
+    from rdflib.term import Literal, Node
+
+    class ExactDoubleTurtleSerializer(TurtleSerializer):
+        def label(self, node: Node, position: int) -> str:
+            if isinstance(node, Literal) and node.datatype == XSD.double:
+                # RDFLib's unquoted double shorthand rounds to six decimal places.
+                return node.n3(self.store.namespace_manager)
+            return super().label(node, position)
+
+    with BytesIO() as stream:
+        ExactDoubleTurtleSerializer(graph).serialize(stream)
+        return stream.getvalue().decode("utf-8")
 
 
 def local_name(iri: str) -> str:
