@@ -74,6 +74,26 @@ def test_an_ontology_written_by_another_tool_round_trips(name):
         assert model_from_owl(model_to_owl(model, format=format), format=format) == model
 
 
+@pytest.mark.parametrize("format", ["turtle", "ttl", "text/turtle"])
+def test_owl_round_trip_preserves_double_precision(format):
+    model = HygmModel(
+        node_types=(
+            NodeType(
+                "Reading",
+                properties=(
+                    Property("range", type="float", minimum=1.23456789, maximum=22.123456789),
+                    Property("calibration", type="float", value=-123456789.5),
+                    Property("epsilon", type="float", value=1.23456789e-42),
+                ),
+            ),
+        ),
+    )
+
+    back = model_from_owl(model_to_owl(model, format=format), format=format)
+
+    assert _same_up_to_order(back, model)
+
+
 def test_the_wine_ontology_imports_every_construct():
     model = OwlImportStrategy().create_model(FIXTURES / "wine.ttl")
 
