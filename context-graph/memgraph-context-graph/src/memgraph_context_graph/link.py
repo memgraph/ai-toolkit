@@ -7,6 +7,7 @@ connector.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -41,7 +42,13 @@ class AgentLink:
         memory = ContextGraphMemory(link=link)  # memgraph_context_graph.sdk
     """
 
-    def __init__(self, on_error: ConnectorErrorHandler | None = None, *, policy: CapturePolicy | None = None) -> None:
+    def __init__(
+        self,
+        on_error: ConnectorErrorHandler | None = None,
+        *,
+        policy: CapturePolicy | None = None,
+        occurred_at: str | None = None,
+    ) -> None:
         """Create a link.
 
         Args:
@@ -53,10 +60,17 @@ class AgentLink:
             policy: Rewrites (redacts, clips) or drops each event before any
                 connector sees it. The hook runner passes the config file's;
                 without one, events reach connectors as emitted.
+            occurred_at: An ISO timestamp every event is stamped with in place
+                of its own. A hook process carries one payload, so the hook
+                runner passes the moment it started: an event is created only
+                once the hook has connected, which can be most of a second
+                later, enough to stamp a background hook's event after the next
+                hook's.
         """
         self._connectors: list[GraphConnector] = []
         self._on_error = on_error
         self._policy = policy
+        self._occurred_at = occurred_at
 
     def add_connector(self, connector: GraphConnector) -> None:
         """Register a graph connector."""
@@ -73,6 +87,8 @@ class AgentLink:
 
     def emit(self, event: Event) -> None:
         """Broadcast an event, as the capture policy leaves it, to all connectors that support it."""
+        if self._occurred_at is not None:
+            event = dataclasses.replace(event, timestamp=self._occurred_at)
         if self._policy is not None:
             policed = self._policy.apply(event)
             if policed is None:

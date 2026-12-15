@@ -372,3 +372,41 @@ def test_hook_run_captures_to_the_profile_its_runtime_is_mapped_to(monkeypatch):
 
     assert _hook_memgraph_url(monkeypatch, "codex") == "bolt://localhost:7688"
     assert _hook_memgraph_url(monkeypatch, "claude-code") == "bolt://localhost:7687"
+
+
+def test_hook_run_stamps_events_with_when_the_hook_started_not_when_it_connected(monkeypatch):
+    """A background hook's event is created only after the hook connects; stamped then, it lands after the next."""
+    from datetime import datetime, timezone
+
+    from memgraph_context_graph.adapters import _identity
+    from memgraph_context_graph.hooks import runner
+    from memgraph_context_graph.protocols import GraphConnector
+
+    class Recording(GraphConnector):
+        def __init__(self):
+            self.events = []
+
+        def on_event(self, event):
+            self.events.append(event)
+
+    recording = Recording()
+    connected = []
+    real_create_link = runner.create_link
+
+    def recording_create_link(names, **kwargs):
+        link = real_create_link([], **kwargs)
+        connected.append(datetime.now(timezone.utc).isoformat())
+        link.add_connector(recording)
+        return link
+
+    _identity._reset_cache()
+    monkeypatch.setattr(runner, "create_link", recording_create_link)
+    for event_name in ("PostToolUse", "PostToolUseFailure"):
+        payload = {"hook_event_name": event_name, "session_id": "s1", "tool_name": "Bash", "tool_use_id": "t1"}
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+        before = datetime.now(timezone.utc).isoformat()
+        assert main(["run", "claude-code"]) == 0
+
+        (event,) = recording.events
+        assert before <= event.timestamp < connected[-1]
+        recording.events.clear()

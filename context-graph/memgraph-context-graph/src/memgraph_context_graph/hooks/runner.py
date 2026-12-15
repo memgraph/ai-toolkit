@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NoReturn, TypedDict
 
 from memgraph_context_graph import capture_log, graph_version, refused_events
@@ -77,6 +78,7 @@ def create_link(
     on_error: ConnectorFailureHandler | None = None,
     policy: CapturePolicy | None = None,
     spool_refused: bool = True,
+    occurred_at: str | None = None,
 ) -> AgentLink:
     """Create an AgentLink with optional connectors named by CLI/config.
 
@@ -104,6 +106,7 @@ def create_link(
         policy: The capture policy every event passes before a connector sees it.
         spool_refused: Keep refused connectors' events for replay; off for the
             replay itself, which keeps them on its own terms.
+        occurred_at: The timestamp every event is stamped with (:class:`AgentLink`).
 
     Raises:
         ValueError: if a connector name is not supported, or Memgraph can't be reached.
@@ -114,7 +117,7 @@ def create_link(
         if on_error is not None:
             on_error(connector_name(connector), event, exc)
 
-    link = AgentLink(on_error=report if on_error is not None else None, policy=policy)
+    link = AgentLink(on_error=report if on_error is not None else None, policy=policy, occurred_at=occurred_at)
     shared = _hook_memgraph(memgraph_env) if names and memgraph_env is not None else None
     rules = (
         graph_version.check(
@@ -325,6 +328,8 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
     was stuck in, prints the runtime's plain response, and exits 0 itself,
     before the runtime's own timeout would kill it unlogged.
     """
+    # Before the config, the payload or the connection: the closest this process gets to when the event happened.
+    started_at = datetime.now(timezone.utc).isoformat()
     from memgraph_context_graph.adapters._identity import select_agent
 
     # Before anything reads the config: the profile [agents] maps this runtime to decides where it captures.
@@ -365,7 +370,13 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
         report.stage = "setup"
         supported_connectors(connector_names)
         report.stage = "connect"
-        link = create_link(connector_names, memgraph_env=memgraph_env, on_error=report.connector_failed, policy=policy)
+        link = create_link(
+            connector_names,
+            memgraph_env=memgraph_env,
+            on_error=report.connector_failed,
+            policy=policy,
+            occurred_at=started_at,
+        )
         tool_starts = _ToolStarts()
         link.add_connector(tool_starts)
         report.stage = "translate"

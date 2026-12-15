@@ -2,7 +2,9 @@
 
 Upgrading the package moves the code hooks and the MCP server run, but what setup wrote once stays as it was:
 a plugin's hook list, a project's generated hook file, an agent's MCP registration, the graph's indexes. This
-re-applies each of them for what is wired now. Every step is idempotent, and none touches data.
+re-applies each of them for what is wired now. Every step is idempotent. Only the schema step touches data, and
+only to repair it: each connector's ``setup()`` may migrate what it stored (actions-graph rebuilds a FOLLOWED_BY
+chain an older release forked) and raise its graph epoch.
 """
 
 from __future__ import annotations
@@ -112,7 +114,7 @@ def _refresh(agent: agents_mod.Agent, project_dirs: Sequence[Path], log: Callabl
 
 
 def _schema() -> Outcome:
-    """Create the indexes and constraints a newer release added; each ``setup()`` skips what already exists."""
+    """Create what a newer release's schema adds and run its repairs; each ``setup()`` skips what is already done."""
     from memgraph_context_graph import graph_version
     from memgraph_context_graph.adapters._identity import resolve_memgraph_env
     from memgraph_context_graph.connectors import configured_connectors
