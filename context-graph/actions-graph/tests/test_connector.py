@@ -49,6 +49,9 @@ class FakeActionsGraph:
         self.recorded_containers.append(container_agent_id)
         return action
 
+    def find_unanswered_tool_call(self, session_id: str, tool_name: str) -> str | None:
+        return None
+
     def start_agent(self, agent: Agent):
         self.agents[agent.agent_id] = agent
         return agent
@@ -267,3 +270,124 @@ def test_records_session_end():
             },
         )
     ]
+
+
+def test_action_metadata_drops_tool_payloads_and_transcripts_but_keeps_context():
+    graph = FakeActionsGraph()
+    connector = ActionsGraphConnector(cast("ActionsGraph", graph))
+
+    connector.on_event(
+        ToolStartEvent(
+            session_id="session-1",
+            timestamp="2026-01-01T00:00:00+00:00",
+            tool_name="Read",
+            tool_input={"file_path": "/secret/file.py"},
+            tool_use_id="tool-1",
+            source_sdk="claude-code",
+            metadata={
+                "cwd": "/repo",
+                "permission_mode": "default",
+                "tool_input": {"file_path": "/secret/file.py"},
+                "transcript_path": "/tmp/transcript.jsonl",
+            },
+        )
+    )
+    connector.on_event(
+        ToolEndEvent(
+            session_id="session-1",
+            timestamp="2026-01-01T00:00:01+00:00",
+            tool_name="Read",
+            tool_use_id="tool-1",
+            result="big body",
+            source_sdk="claude-code",
+            metadata={
+                "cwd": "/repo",
+                "duration_ms": 42,
+                "is_interrupt": False,
+                "tool_input": {"file_path": "/secret/file.py"},
+                "tool_response": {"file": {"content": "big body"}},
+                "tool_output": "big body",
+                "transcript_path": "/tmp/transcript.jsonl",
+            },
+        )
+    )
+
+    tool_call, tool_result = graph.actions
+    assert isinstance(tool_call, ToolCall)
+    assert isinstance(tool_result, ToolResult)
+    assert tool_call.metadata == {
+        "cwd": "/repo",
+        "permission_mode": "default",
+        "source_sdk": "claude-code",
+    }
+    assert tool_result.metadata == {
+        "cwd": "/repo",
+        "duration_ms": 42,
+        "is_interrupt": False,
+        "source_sdk": "claude-code",
+    }
+
+
+def test_adapters_do_not_duplicate_tool_payloads_into_action_metadata():
+    from memgraph_context_graph import AgentLink
+    from memgraph_context_graph.adapters.claude_code import ClaudeCodeHooksAdapter
+    from memgraph_context_graph.adapters.codex import CodexHooksAdapter
+    from memgraph_context_graph.adapters.copilot_cli import CopilotCLIHooksAdapter
+    from memgraph_context_graph.adapters.cursor import CursorHooksAdapter
+
+    graph = FakeActionsGraph()
+    link = AgentLink()
+    link.add_connector(ActionsGraphConnector(cast("ActionsGraph", graph)))
+
+    ClaudeCodeHooksAdapter(link).handle_payload(
+        {
+            "hook_event_name": "PostToolUse",
+            "session_id": "s-cc",
+            "cwd": "/repo",
+            "permission_mode": "default",
+            "transcript_path": "/tmp/cc.jsonl",
+            "tool_name": "Read",
+            "tool_use_id": "t-cc",
+            "tool_input": {"file_path": "a.py"},
+            "tool_response": {"stdout": "contents"},
+            "duration_ms": 15,
+        }
+    )
+    CodexHooksAdapter(link).handle_payload(
+        {
+            "hook_event_name": "PreToolUse",
+            "session_id": "s-cx",
+            "cwd": "/repo",
+            "transcript_path": "/tmp/cx.jsonl",
+            "tool_name": "Bash",
+            "tool_use_id": "t-cx",
+            "tool_input": {"command": "ls"},
+        }
+    )
+    CopilotCLIHooksAdapter(link).handle_payload(
+        {
+            "hook_event_name": "postToolUse",
+            "sessionId": "s-cp",
+            "cwd": "/repo",
+            "transcript_path": "/tmp/cp.jsonl",
+            "toolName": "Bash",
+            "toolArgs": '{"command": "pwd"}',
+            "toolResult": {"resultType": "success", "textResultForLlm": "/repo"},
+        }
+    )
+    CursorHooksAdapter(link).handle_payload(
+        {
+            "hook_event_name": "preToolUse",
+            "conversation_id": "s-cu",
+            "transcript_path": "/tmp/cu.jsonl",
+            "tool_name": "Read",
+            "tool_use_id": "t-cu",
+            "tool_input": {"path": "b.py"},
+        }
+    )
+
+    assert len(graph.actions) == 4
+    forbidden = {"tool_input", "toolInput", "tool_response", "tool_output", "toolResult", "transcript_path"}
+    for action in graph.actions:
+        assert forbidden.isdisjoint(action.metadata.keys())
+        assert "source_sdk" in action.metadata
