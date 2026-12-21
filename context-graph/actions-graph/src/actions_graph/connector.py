@@ -52,6 +52,22 @@ _SUPPORTED_EVENTS = {
 #: What a Session keeps from the event that created it.
 _SESSION_METADATA_KEYS = ("cwd", "permission_mode", "source", "model")
 
+#: Payload and transcript keys omitted from persisted Action/Agent metadata to avoid duplicating first-class fields.
+_EXCLUDED_ACTION_METADATA_KEYS = frozenset(
+    {
+        "tool_input",
+        "toolInput",
+        "tool_response",
+        "tool_output",
+        "toolResult",
+        "transcript_path",
+        "agent_transcript_path",
+        "transcriptPath",
+        "last_assistant_message",
+        "lastAssistantMessage",
+    }
+)
+
 
 class ActionsGraphConnector(GraphConnector):
     """Receives Event Protocol events and records session observability data."""
@@ -225,7 +241,7 @@ class ActionsGraphConnector(GraphConnector):
 
     @staticmethod
     def _metadata(event: Event, **extra: Any) -> dict[str, Any]:
-        metadata = dict(event.metadata)
+        metadata = {key: value for key, value in event.metadata.items() if key not in _EXCLUDED_ACTION_METADATA_KEYS}
         if event.source_sdk:
             metadata["source_sdk"] = event.source_sdk
         for key, value in extra.items():

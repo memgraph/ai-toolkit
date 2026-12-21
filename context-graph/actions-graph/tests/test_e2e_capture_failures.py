@@ -180,6 +180,33 @@ def test_session_metadata_keeps_no_tool_payload(graph):
     assert metadata == {"cwd": "/repo", "permission_mode": "default", "source_sdk": "claude-code"}
 
 
+def test_action_metadata_keeps_no_tool_payload(graph):
+    link = AgentLink()
+    link.add_connector(ActionsGraphConnector(graph))
+    ClaudeCodeHooksAdapter(link).handle_payload(
+        {
+            **_PRE_TOOL_USE,
+            "hook_event_name": "PostToolUse",
+            "transcript_path": "/tmp/cc.jsonl",
+            "permission_mode": "default",
+            "tool_input": {"command": "echo payload"},
+            "tool_response": {"stdout": "payload output"},
+            "duration_ms": 12,
+        }
+    )
+
+    (row,) = graph._db.query(
+        "MATCH (s:Session {session_id: 'cf-1'})-[:HAS_ACTION]->(a:Action) RETURN a.metadata AS metadata"
+    )
+    metadata = json.loads(row["metadata"])
+    assert metadata == {
+        "cwd": "/repo",
+        "permission_mode": "default",
+        "duration_ms": 12,
+        "source_sdk": "claude-code",
+    }
+
+
 def test_subagent_actions_stay_under_the_agent_when_its_start_is_missing(graph):
     link = AgentLink()
     link.add_connector(ActionsGraphConnector(graph))
