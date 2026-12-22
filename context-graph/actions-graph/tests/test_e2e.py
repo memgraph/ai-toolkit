@@ -26,6 +26,7 @@ from memgraph_context_graph.adapters.copilot_cli import CopilotCLIHooksAdapter
 from memgraph_context_graph.adapters.cursor import CursorHooksAdapter
 from memgraph_context_graph.adapters.grok import GrokHooksAdapter
 from memgraph_context_graph.adapters.opencode import OpenCodeHooksAdapter
+from memgraph_context_graph.events import occurring_at
 
 
 @pytest.fixture
@@ -1049,23 +1050,17 @@ def test_a_completion_whose_hook_writes_late_keeps_its_place(graph: ActionsGraph
 
     session = {"session_id": "late-hook-session", "cwd": _CWD}
     started = datetime.now(timezone.utc)
-    late_link = AgentLink(occurred_at=(started + timedelta(milliseconds=1)).isoformat())
-    late_link.add_connector(ActionsGraphConnector(ActionsGraph()))
-    next_link = AgentLink(occurred_at=(started + timedelta(milliseconds=2)).isoformat())
-    next_link.add_connector(ActionsGraphConnector(ActionsGraph()))
-    first_call = AgentLink(occurred_at=started.isoformat())
-    first_call.add_connector(ActionsGraphConnector(ActionsGraph()))
     end = {"tool_response": "ok"} if completion == "PostToolUse" else {"error": "exit 1"}
 
-    ClaudeCodeHooksAdapter(first_call).handle_payload(
-        {**session, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": _LS, "tool_use_id": "t1"}
-    )
-    ClaudeCodeHooksAdapter(next_link).handle_payload(
-        {**session, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": _LS, "tool_use_id": "t2"}
-    )
-    ClaudeCodeHooksAdapter(late_link).handle_payload(
-        {**session, "hook_event_name": completion, "tool_name": "Bash", "tool_input": _LS, "tool_use_id": "t1", **end}
-    )
+    def hook(offset_ms: int, payload: dict) -> None:
+        link = AgentLink()
+        link.add_connector(ActionsGraphConnector(ActionsGraph()))
+        with occurring_at(started + timedelta(milliseconds=offset_ms)):
+            ClaudeCodeHooksAdapter(link).handle_payload({**session, "tool_name": "Bash", "tool_input": _LS, **payload})
+
+    hook(0, {"hook_event_name": "PreToolUse", "tool_use_id": "t1"})
+    hook(2, {"hook_event_name": "PreToolUse", "tool_use_id": "t2"})
+    hook(1, {"hook_event_name": completion, "tool_use_id": "t1", **end})
 
     labels = {
         row["id"]: f"{row['type']}:{row['tool_use_id']}"
@@ -1123,6 +1118,62 @@ def test_repair_rebuilds_forked_and_unordered_chains(graph: ActionsGraph):
     stamp = graph.db.query("MATCH (a:Action {action_id: 'c'}) RETURN a.timestamp AS stamp")[0]["stamp"]
     assert stamp == "2026-12-09T10:00:03+00:00"
     assert graph.repair_chains() == 0
+
+
+def test_repair_keeps_an_action_recorded_while_it_runs(graph: ActionsGraph, monkeypatch):
+    """A hook can write between repair finding a chain broken and rebuilding it."""
+    from actions_graph import core
+
+    graph.create_session(Session(session_id="live"))
+    _store_unlinked(graph, "live", {"a": "2026-12-09T10:00:01+00:00", "b": "2026-12-09T10:00:03+00:00"})
+    check = core._runs_in_order
+    writer = ActionsGraph()
+
+    def write_then_check(actions):
+        writer.record_action(_tool_call("live", "between", "2026-12-09T10:00:02+00:00"))
+        return check(actions)
+
+    monkeypatch.setattr(core, "_runs_in_order", write_then_check)
+
+    assert graph.repair_chains() == 1
+    assert _chain(graph, "live") == ["a", "between", "b"]
+
+
+def test_an_antigravity_stop_keeps_the_prompt_once_and_first_and_the_reply(graph: ActionsGraph, tmp_path):
+    """Prompt and reply come from one payload and neither has an id: only their timestamps tell them apart."""
+    from datetime import datetime, timedelta, timezone
+
+    steps = [
+        ("USER_INPUT", "<USER_REQUEST>\nFix the build\n</USER_REQUEST>"),
+        ("PLANNER_RESPONSE", "Fixed: a missing import."),
+    ]
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(
+        "\n".join(
+            json.dumps({"step_index": i, "type": kind, "created_at": "2026-12-09T10:00:00Z", "content": content})
+            for i, (kind, content) in enumerate(steps)
+        )
+    )
+    link = AgentLink()
+    link.add_connector(ActionsGraphConnector(graph))
+    adapter = AntigravityCLIHooksAdapter(link)
+    started = datetime(2026, 12, 9, 10, 0, 5, tzinfo=timezone.utc)
+    common = {"conversationId": "agy", "transcriptPath": str(transcript)}
+    with occurring_at(started):
+        adapter.handle_payload(
+            {**common, "hook_event_name": "PreToolUse", "toolCall": {"name": "run_command", "args": {}}, "stepIdx": 1}
+        )
+    for seconds in (1, 2):
+        with occurring_at(started + timedelta(seconds=seconds)):
+            adapter.handle_payload({**common, "hook_event_name": "Stop", "fullyIdle": True})
+
+    texts = {
+        row["id"]: row["text"] for row in graph.db.query("MATCH (a:Action) RETURN a.action_id AS id, a.text AS text")
+    }
+    messages = [texts[action_id] for action_id in _chain(graph, "agy")]
+    assert messages[0] == "Fix the build"
+    assert messages.count("Fix the build") == 1
+    assert "Fixed: a missing import." in messages
 
 
 def test_repair_leaves_an_ordered_chain_and_its_ties_alone(graph: ActionsGraph):

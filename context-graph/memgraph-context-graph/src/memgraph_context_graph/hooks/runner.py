@@ -20,7 +20,7 @@ from memgraph_context_graph.connectors import (
     connector_spec,
     supported_connectors,
 )
-from memgraph_context_graph.events import ToolStartEvent
+from memgraph_context_graph.events import ToolStartEvent, occurring_at
 from memgraph_context_graph.link import AgentLink, ConnectorFailuresError
 from memgraph_context_graph.protocols import GraphConnector
 from memgraph_context_graph.tools import SESSION_CONTEXT_CHARS
@@ -78,7 +78,6 @@ def create_link(
     on_error: ConnectorFailureHandler | None = None,
     policy: CapturePolicy | None = None,
     spool_refused: bool = True,
-    occurred_at: str | None = None,
 ) -> AgentLink:
     """Create an AgentLink with optional connectors named by CLI/config.
 
@@ -106,7 +105,6 @@ def create_link(
         policy: The capture policy every event passes before a connector sees it.
         spool_refused: Keep refused connectors' events for replay; off for the
             replay itself, which keeps them on its own terms.
-        occurred_at: The timestamp every event is stamped with (:class:`AgentLink`).
 
     Raises:
         ValueError: if a connector name is not supported, or Memgraph can't be reached.
@@ -117,7 +115,7 @@ def create_link(
         if on_error is not None:
             on_error(connector_name(connector), event, exc)
 
-    link = AgentLink(on_error=report if on_error is not None else None, policy=policy, occurred_at=occurred_at)
+    link = AgentLink(on_error=report if on_error is not None else None, policy=policy)
     shared = _hook_memgraph(memgraph_env) if names and memgraph_env is not None else None
     rules = (
         graph_version.check(
@@ -159,10 +157,11 @@ def _hook_memgraph(memgraph_env: dict[str, str]) -> Memgraph:
 
 
 def setup_connector_schemas(connector_names: Iterable[str], *, memgraph_env: dict[str, str] | None = None) -> None:
-    """Create the Memgraph schema (indexes, constraints) for each named connector.
+    """Run each named connector's ``setup()``: its indexes and constraints, and any migration of what it stored.
 
     Raises:
         ValueError: if a connector name is not supported.
+        RuntimeError: if a connector needs a newer memgraph-context-graph than this one to migrate its graph.
     """
     kwargs = memgraph_kwargs(memgraph_env)
     for name in supported_connectors(connector_names):
@@ -329,7 +328,7 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
     before the runtime's own timeout would kill it unlogged.
     """
     # Before the config, the payload or the connection: the closest this process gets to when the event happened.
-    started_at = datetime.now(timezone.utc).isoformat()
+    started_at = datetime.now(timezone.utc)
     from memgraph_context_graph.adapters._identity import select_agent
 
     # Before anything reads the config: the profile [agents] maps this runtime to decides where it captures.
@@ -370,18 +369,13 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
         report.stage = "setup"
         supported_connectors(connector_names)
         report.stage = "connect"
-        link = create_link(
-            connector_names,
-            memgraph_env=memgraph_env,
-            on_error=report.connector_failed,
-            policy=policy,
-            occurred_at=started_at,
-        )
+        link = create_link(connector_names, memgraph_env=memgraph_env, on_error=report.connector_failed, policy=policy)
         tool_starts = _ToolStarts()
         link.add_connector(tool_starts)
         report.stage = "translate"
         adapter = plugin.adapter_class(link, session_id=args.session_id)
-        adapter.handle_payload(payload)
+        with occurring_at(started_at):
+            adapter.handle_payload(payload)
         report.stage = "respond"
         deadline.respond(
             _response(plugin, payload, connector_names, before_tool=_context_before_tool(link, tool_starts.events))

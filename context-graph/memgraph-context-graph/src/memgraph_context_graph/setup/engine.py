@@ -148,6 +148,7 @@ def plan(choices: Choices, env: Environment) -> list[str]:
         lines.append(f"Identity: identity.user_id = {choices.user_id}")
     packages = tool_mod.missing(viewer=choices.viewer)
     lines.append(f"Packages: install {', '.join(packages)}" if packages else "Packages: all installed")
+    lines.append("Schema: create indexes and constraints, and repair what an older release stored")
     if not choices.runtimes:
         lines.append(f"Agents: {_no_agent(env)}")
     for runtime in choices.runtimes:
@@ -202,6 +203,8 @@ def run(
             return outcomes
         done(_config(choices, url))
     done(_packages(choices, log))
+    # The plugins' bootstrap upgrades the packages and then runs setup, never update.
+    done(schema())
     if not choices.runtimes:
         done(Outcome("Agents", "fail", _no_agent(env), fix="memgraph-context-graph setup claude-code"))
     for runtime in choices.runtimes:
@@ -287,6 +290,33 @@ def _packages(choices: Choices, log: Callable[[str], None]) -> Outcome:
         # Only the viewer was missing: capture works without it.
         return Outcome("Packages", "warn", f"the viewer didn't install ({exc}); capture works without it")
     return Outcome("Packages", "ok", f"installed {', '.join(missing)}")
+
+
+def schema() -> Outcome:
+    """Create what a newer release's schema adds and run its repairs; each ``setup()`` skips what is already done."""
+    from memgraph_context_graph import graph_version
+    from memgraph_context_graph.adapters._identity import resolve_memgraph_env
+    from memgraph_context_graph.connectors import configured_connectors
+    from memgraph_context_graph.hooks.runner import setup_connector_schemas
+
+    try:
+        memgraph_env = resolve_memgraph_env()
+        graph_version.setup_at(memgraph_env)
+        setup_connector_schemas(configured_connectors(), memgraph_env=memgraph_env)
+    except Exception as exc:  # the driver raises its own error types for an unreachable or refusing server
+        return Outcome("Schema", "fail", f"{type(exc).__name__}: {exc}", fix=_schema_fix(exc))
+    return Outcome("Schema", "ok", f"up to date on {memgraph_env['MEMGRAPH_URL']}")
+
+
+def _schema_fix(exc: Exception) -> str:
+    """What to do about a failed schema step; running it again only helps when the server was the problem."""
+    if "unique constraint" in str(exc):
+        # Running again meets the same nodes, so the hint has to say what to remove first.
+        return (
+            "nodes already in the graph share the value the constraint above makes unique; "
+            "delete the extra copies, then run memgraph-context-graph update"
+        )
+    return "make Memgraph reachable, then run memgraph-context-graph update"
 
 
 def _no_agent(env: Environment) -> str:

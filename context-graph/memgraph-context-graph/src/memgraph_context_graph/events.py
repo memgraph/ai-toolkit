@@ -2,10 +2,41 @@
 
 from __future__ import annotations
 
+import contextlib
+import itertools
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+_clock: ContextVar[Callable[[], datetime] | None] = ContextVar("event_clock", default=None)
+
+
+def _timestamp() -> str:
+    clock = _clock.get()
+    return (clock() if clock is not None else datetime.now(timezone.utc)).isoformat()
+
+
+@contextlib.contextmanager
+def occurring_at(moment: datetime) -> Iterator[None]:
+    """Date the events created inside from *moment* instead of from when each is created.
+
+    For a caller that learns of something before it can create the event: a
+    hook connects first, which can take long enough to date a background hook's
+    event after the next hook's. Each event is a microsecond after the one
+    before it, since connectors tell apart events without an id of their own by
+    timestamp. An event given a timestamp keeps it.
+    """
+    ticks = itertools.count()
+    token = _clock.set(lambda: moment + timedelta(microseconds=next(ticks)))
+    try:
+        yield
+    finally:
+        _clock.reset(token)
 
 
 class EventType(str, Enum):
@@ -37,7 +68,7 @@ class Event:
 
     event_type: EventType
     session_id: str
-    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = field(default_factory=_timestamp)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     #: The SDK that produced this event (e.g. "claude", "openai").

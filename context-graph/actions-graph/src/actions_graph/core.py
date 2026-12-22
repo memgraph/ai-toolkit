@@ -63,26 +63,23 @@ def _by_container(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]
     return containers
 
 
-def _rebuilt_order(actions: list[dict[str, Any]]) -> list[str] | None:
-    """The action ids of one container in the order its chain should run, or None if its chain already does.
+def _runs_in_order(actions: list[dict[str, Any]]) -> bool:
+    """Whether one container's FOLLOWED_BY chain is a single line through all its actions in timestamp order.
 
     *actions* are rows of ``action_id``, ``stamp`` (a UTC timestamp), ``nexts``
     (the ids it is FOLLOWED_BY) and ``prevs`` (how many it follows).
     """
     nexts = {action["action_id"]: action["nexts"] for action in actions}
     heads = [action["action_id"] for action in actions if action["prevs"] == 0]
-    if len(heads) == 1 and all(len(after) <= 1 for after in nexts.values()):
-        chain = [heads[0]]
-        while nexts[chain[-1]] and len(chain) <= len(actions):
-            chain.append(nexts[chain[-1]][0])
-        stamps = {action["action_id"]: action["stamp"] or "" for action in actions}
-        in_order = all(stamps[earlier] <= stamps[later] for earlier, later in pairwise(chain))
-        if len(chain) == len(actions) and set(chain) == set(nexts) and in_order:
-            return None
-    return [
-        action["action_id"]
-        for action in sorted(actions, key=lambda action: (action["stamp"] or "", action["action_id"]))
-    ]
+    if len(heads) != 1 or any(len(after) > 1 for after in nexts.values()):
+        return False
+    chain = [heads[0]]
+    while nexts[chain[-1]] and len(chain) <= len(actions):
+        chain.append(nexts[chain[-1]][0])
+    if len(chain) != len(actions) or set(chain) != set(nexts):
+        return False
+    stamps = {action["action_id"]: action["stamp"] or "" for action in actions}
+    return all(stamps[earlier] <= stamps[later] for earlier, later in pairwise(chain))
 
 
 class _BaseActionKwargs(TypedDict):
@@ -171,7 +168,16 @@ class ActionsGraph:
         return self._db
 
     def setup(self) -> None:
-        """Create constraints and indexes required for action storage."""
+        """Create the constraints and indexes, and bring a graph an older release wrote up to this one's shape.
+
+        Raises the graph's writer epoch, so releases that would fork a
+        FOLLOWED_BY chain stop writing, then repairs the chains they left
+        (:meth:`repair_chains`). Safe to run again.
+
+        Raises:
+            RuntimeError: if the installed memgraph-context-graph doesn't know
+                :data:`CHAIN_EPOCH`, so would turn this release away too.
+        """
         session_node.setup(self._db)
         self._db.query("CREATE INDEX ON :Session(started_at);")
         self._db.query("CREATE INDEX ON :Session(status);")
@@ -196,7 +202,8 @@ class ActionsGraph:
         chain, and a fork moves with every action spliced in after it. Readers
         aren't turned away: an older one reads an ordered chain as well as an
         unordered one. A writer whose rules were cached before this ran stops
-        once its cache expires (``graph_version.CHECK_INTERVAL``).
+        once its cache expires (``graph_version.CHECK_INTERVAL``); the update it
+        then needs runs :meth:`setup`, which repairs what it wrote meanwhile.
 
         Raises:
             RuntimeError: if the installed memgraph-context-graph doesn't know
@@ -261,10 +268,10 @@ class ActionsGraph:
                 """
             )
             for container_id, actions in _by_container(rows).items():
-                order = _rebuilt_order(actions)
-                if order is None:
+                if _runs_in_order(actions):
                     continue
-                # The container's lock, as in record_action, so no writer splices into it mid-rebuild.
+                # The order is read under the container's lock, as in record_action, not taken from the rows
+                # above: an action spliced in since they were read would lose its links and not be relinked.
                 self._db.query(
                     f"""
                     MATCH (c:{label} {{{key}: $container_id}})
@@ -273,11 +280,14 @@ class ActionsGraph:
                     OPTIONAL MATCH (c)-[:HAS_ACTION]->(:Action)-[old:FOLLOWED_BY]->(:Action)
                     DELETE old
                     WITH DISTINCT c
-                    UNWIND range(0, size($order) - 2) AS i
-                    MATCH (prev:Action {{action_id: $order[i]}}), (next:Action {{action_id: $order[i + 1]}})
+                    MATCH (c)-[:HAS_ACTION]->(a:Action)
+                    WITH a ORDER BY coalesce(a.timestamp, ""), a.action_id
+                    WITH collect(a) AS actions
+                    UNWIND range(0, size(actions) - 2) AS i
+                    WITH actions[i] AS prev, actions[i + 1] AS next
                     CREATE (prev)-[:FOLLOWED_BY]->(next)
                     """,
-                    params={"container_id": container_id, "order": order},
+                    params={"container_id": container_id},
                 )
                 rebuilt += 1
         return rebuilt
