@@ -25,6 +25,16 @@ def _join(url: str, login: str, *password: str) -> int:
     return cli.main(["join", url, login, *(f"--password={p}" for p in password)])
 
 
+@pytest.fixture(params=["no config file", "a working config"])
+def unchanged(request, config_file):
+    """Fails the test if the config file, or its absence, isn't exactly as it was before the test's join."""
+    if request.param == "a working config":
+        _identity.write_config(memgraph_url="bolt://localhost:7687", user_id="alice-local")
+    before = config_file.read_bytes() if config_file.exists() else None
+    yield
+    assert (config_file.read_bytes() if config_file.exists() else None) == before
+
+
 def test_join_asks_for_the_password_when_it_isnt_given(enterprise_url, team, monkeypatch, capsys):
     asked = []
     monkeypatch.setattr("getpass.getpass", lambda prompt: asked.append(prompt) or team["alice"])
@@ -40,7 +50,7 @@ def test_a_member_without_shared_spaces_is_told_none_yet(enterprise_url, team, c
     assert "Personal space: u_carol. Shared spaces: none yet." in capsys.readouterr().out
 
 
-def test_a_wrong_password_says_the_login_doesnt_work(enterprise_url, team, capsys):
+def test_a_wrong_password_says_the_login_doesnt_work(enterprise_url, team, unchanged, capsys):
     assert _join(enterprise_url, "alice", "not-her-password") == 1
 
     err = capsys.readouterr().err
@@ -48,15 +58,16 @@ def test_a_wrong_password_says_the_login_doesnt_work(enterprise_url, team, capsy
     assert "Traceback" not in err
 
 
-def test_an_unreachable_memgraph_says_so(team, capsys):
-    assert _join("bolt://127.0.0.1:1", "alice", team["alice"]) == 1
+@pytest.mark.parametrize("for_agent", [[], ["--agent", "codex"]], ids=["every agent", "one agent"])
+def test_an_unreachable_memgraph_says_so(unchanged, capsys, for_agent):
+    assert cli.main(["join", "bolt://127.0.0.1:1", "alice", "--password=x", *for_agent]) == 1
 
     err = capsys.readouterr().err
     assert "the login doesn't work yet" in err
     assert "Traceback" not in err
 
 
-def test_a_login_spaces_never_provisioned_is_told_so(enterprise_url, team, capsys):
+def test_a_login_spaces_never_provisioned_is_told_so(enterprise_url, team, unchanged, capsys):
     assert _join(enterprise_url, *ADMIN) == 1
 
     err = capsys.readouterr().err
