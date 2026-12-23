@@ -326,13 +326,17 @@ def _recall(argv: list[str]) -> int:
 
 
 def _join(argv: list[str]) -> int:
-    """Point the config file, or one agent's profile in it, at an Enterprise Memgraph as one login; prove it works."""
+    """Prove a login works on an Enterprise Memgraph, then point the config file, or one agent's profile in it, at it.
+
+    A login that doesn't work leaves the config file as it was, so agents keep the memory they have.
+    """
     import getpass
 
     import neo4j
 
     from memgraph_context_graph.adapters._identity import (
         MEMORY_BACKEND_GRAPH,
+        HookConfig,
         check_profile_name,
         config_file,
         map_agents,
@@ -369,15 +373,12 @@ def _join(argv: list[str]) -> int:
     password = args.password if args.password is not None else getpass.getpass(f"Password for {args.login}: ")
     _ensure_enterprise_package()
 
-    select_profile(profile)
-    write_config(
+    joined = HookConfig(
         edition=EDITION_ENTERPRISE, memgraph_url=args.url, memgraph_user=args.login, memgraph_password=password
     )
-    if profile is not None and args.agent:
-        map_agents(args.agent, profile)
     where = f" in profile {profile!r}" + (f" for {', '.join(args.agent)}" if args.agent else "") if profile else ""
     try:
-        spaces = spaces_for(reload_config())
+        spaces = spaces_for(joined)
         from memgraph_toolbox.api.memgraph import Memgraph
 
         client = Memgraph(**spaces.personal().target.client_kwargs())
@@ -387,13 +388,24 @@ def _join(argv: list[str]) -> int:
             client.close()
         shared = [space.name for space in spaces.readable() if space.shared]
     except (SpaceError, ValueError) as exc:
-        print(f"Wrote {config_file()}, but the login doesn't work yet: {exc}", file=sys.stderr)
+        print(f"Didn't change {config_file()}, because the login doesn't work yet: {exc}", file=sys.stderr)
         return 1
     except neo4j.exceptions.Neo4jError as exc:
         refused = "Unauthenticated" in str(exc.code)
         reason = f"Memgraph refused the login {args.login!r}; check its password" if refused else exc.message
-        print(f"Wrote {config_file()}, but the login doesn't work yet: {reason}", file=sys.stderr)
+        print(f"Didn't change {config_file()}, because the login doesn't work yet: {reason}", file=sys.stderr)
         return 1
+    select_profile(profile)
+    # The login decides the database; an empty value drops one the profile had.
+    write_config(
+        edition=EDITION_ENTERPRISE,
+        memgraph_url=args.url,
+        memgraph_user=args.login,
+        memgraph_password=password,
+        memgraph_database="",
+    )
+    if profile is not None and args.agent:
+        map_agents(args.agent, profile)
     print(f"Wrote {config_file()}{where}: edition = enterprise, login {args.login!r}.")
     print(f"Personal space: {row['Current']}. Shared spaces: {', '.join(shared) or 'none yet'}.")
     if reload_config().memory_backend == MEMORY_BACKEND_GRAPH:

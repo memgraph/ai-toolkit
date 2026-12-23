@@ -98,7 +98,8 @@ memgraph-context-graph setup codex --memory-backend context-graph
 ```
 
 `join --agent` writes the login into a profile named after the host (`--profile` names it)
-and maps the agent to it:
+and maps the agent to it. `join` checks the login first: if it doesn't work, the file stays
+as it was.
 
 ```toml
 [profiles.memgraph-corp]
