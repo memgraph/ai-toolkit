@@ -274,8 +274,11 @@ def test_no_agent_on_path_is_named_in_the_plan_and_fails_the_run(monkeypatch, se
     monkeypatch.setattr(engine, "_memgraph", lambda *args: (engine.Outcome("Memgraph", "ok", "found"), "bolt://x:1"))
     monkeypatch.setattr(engine, "_config", lambda *args: engine.Outcome("Config", "ok", "written"))
     monkeypatch.setattr(engine, "_packages", lambda *args: engine.Outcome("Packages", "ok", "all installed"))
+    monkeypatch.setattr(engine, "schema", lambda: engine.Outcome("Schema", "ok", "up to date"))
     monkeypatch.setattr(engine, "verify", lambda runtimes: [])
     outcomes = engine.run(choices, env, log=lambda _: None, report=lambda _: None)
+    # The plugins' bootstrap upgrades through setup alone, so setup must migrate the graph too.
+    assert [outcome.step for outcome in outcomes][:4] == ["Memgraph", "Config", "Packages", "Schema"]
     assert engine.failed(outcomes)
     (agents_outcome,) = [outcome for outcome in outcomes if outcome.step == "Agents"]
     assert agents_outcome.fix == "memgraph-context-graph setup claude-code"

@@ -21,6 +21,23 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def utc_timestamp(value: str) -> str:
+    """*value*, an ISO 8601 timestamp, as the same instant in UTC, in the form :func:`_utc_now` writes.
+
+    Stored timestamps are compared as strings to order actions, which compares
+    instants only when they share an offset. One without an offset is taken as
+    UTC; one that doesn't parse is returned unchanged.
+    """
+    try:
+        # Python 3.10's fromisoformat doesn't read the "Z" suffix.
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except (TypeError, ValueError):
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat()
+
+
 def _generate_id() -> str:
     return str(uuid4())
 

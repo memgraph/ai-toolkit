@@ -26,6 +26,7 @@ from memgraph_context_graph.adapters.copilot_cli import CopilotCLIHooksAdapter
 from memgraph_context_graph.adapters.cursor import CursorHooksAdapter
 from memgraph_context_graph.adapters.grok import GrokHooksAdapter
 from memgraph_context_graph.adapters.opencode import OpenCodeHooksAdapter
+from memgraph_context_graph.events import occurring_at
 
 
 @pytest.fixture
@@ -950,3 +951,257 @@ def test_a_tool_event_delivered_twice_is_stored_once(graph: ActionsGraph):
     ]
     rows = graph._db.query("MATCH (:ToolCall)-[f:FOLLOWED_BY]->(:ToolResult) RETURN count(f) AS n")
     assert rows[0]["n"] == 1
+
+
+def _chain(graph: ActionsGraph, session_id: str) -> list[str]:
+    """The session's FOLLOWED_BY chain from its head, asserting it is one unbroken line over every action."""
+    rows = graph.db.query(
+        """
+        MATCH (:Session {session_id: $sid})-[:HAS_ACTION]->(a:Action)
+        OPTIONAL MATCH (a)-[:FOLLOWED_BY]->(next:Action)
+        OPTIONAL MATCH (prev:Action)-[:FOLLOWED_BY]->(a)
+        RETURN a.action_id AS id, collect(DISTINCT next.action_id) AS nexts, count(DISTINCT prev) AS prevs
+        """,
+        params={"sid": session_id},
+    )
+    nexts = {row["id"]: row["nexts"] for row in rows}
+    assert all(len(after) <= 1 for after in nexts.values()), f"the chain forks: {nexts}"
+    heads = [row["id"] for row in rows if row["prevs"] == 0]
+    assert len(heads) == 1, f"expected one head, got {heads}"
+    chain = [heads[0]]
+    while nexts[chain[-1]]:
+        chain.append(nexts[chain[-1]][0])
+    assert len(chain) == len(rows), f"the chain misses actions: {chain} of {sorted(nexts)}"
+    return chain
+
+
+def _tool_call(session_id: str, name: str, timestamp: str) -> ToolCall:
+    return ToolCall(action_id=name, session_id=session_id, tool_name="Bash", tool_input={}, timestamp=timestamp)
+
+
+@pytest.mark.parametrize(
+    "arrival",
+    [["t1", "t3", "t2"], ["t2", "t3", "t1"], ["t3", "t2", "t1"]],
+    ids=["middle-arrives-last", "first-arrives-last", "reverse"],
+)
+def test_followed_by_orders_actions_by_timestamp_not_arrival(graph: ActionsGraph, arrival: list[str]):
+    """A hook that runs in the background (async PostToolUse) writes after the next call's hook."""
+    graph.create_session(Session(session_id="late-session"))
+    stamps = {"t1": "2026-12-09T10:00:01+00:00", "t2": "2026-12-09T10:00:02+00:00", "t3": "2026-12-09T10:00:03+00:00"}
+
+    for name in arrival:
+        # A fresh graph per event, like one hook subprocess per event.
+        ActionsGraph().record_action(_tool_call("late-session", name, stamps[name]))
+
+    assert _chain(graph, "late-session") == ["t1", "t2", "t3"]
+
+
+def test_followed_by_keeps_arrival_order_for_equal_timestamps(graph: ActionsGraph):
+    graph.create_session(Session(session_id="tie-session"))
+    for name in ("b", "a", "c"):
+        graph.record_action(_tool_call("tie-session", name, "2026-12-09T10:00:00+00:00"))
+
+    assert _chain(graph, "tie-session") == ["b", "a", "c"]
+
+
+def test_concurrent_actions_form_one_chain_in_timestamp_order(graph: ActionsGraph):
+    """Parallel tool calls run their hooks at once, each its own process and connection."""
+    import threading
+
+    graph.create_session(Session(session_id="parallel-session"))
+    names = [f"call-{index:02d}" for index in range(12)]
+
+    def record(index: int) -> None:
+        # A fresh graph per event, like one hook subprocess per event.
+        ActionsGraph().record_action(
+            _tool_call("parallel-session", names[index], f"2026-12-09T10:00:{index:02d}+00:00")
+        )
+
+    threads = [threading.Thread(target=record, args=(index,)) for index in reversed(range(len(names)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert _chain(graph, "parallel-session") == names
+
+
+def test_followed_by_compares_timestamps_as_instants(graph: ActionsGraph):
+    graph.create_session(Session(session_id="offset-session"))
+    graph.record_action(_tool_call("offset-session", "utc-nine", "2026-12-09T09:00:00+00:00"))
+    graph.record_action(_tool_call("offset-session", "plus-two-ten", "2026-12-09T10:00:00+02:00"))
+
+    assert _chain(graph, "offset-session") == ["plus-two-ten", "utc-nine"]
+    rows = graph.db.query("MATCH (a:Action {action_id: 'plus-two-ten'}) RETURN a.timestamp AS stamp")
+    assert rows[0]["stamp"] == "2026-12-09T08:00:00+00:00"
+
+
+def test_an_action_is_stored_only_with_its_container(graph: ActionsGraph):
+    """Creating an action and attaching it are one write, so none is ever left outside a container."""
+    graph.record_action(_tool_call("no-such-session", "homeless", "2026-12-09T10:00:00+00:00"))
+
+    assert graph.db.query("MATCH (a:Action {action_id: 'homeless'}) RETURN count(a) AS n")[0]["n"] == 0
+
+
+@pytest.mark.parametrize("completion", ["PostToolUse", "PostToolUseFailure"])
+def test_a_completion_whose_hook_writes_late_keeps_its_place(graph: ActionsGraph, completion: str):
+    """A background completion hook starts with the tool's end, but can write after the next call's hook."""
+    from datetime import datetime, timedelta, timezone
+
+    session = {"session_id": "late-hook-session", "cwd": _CWD}
+    started = datetime.now(timezone.utc)
+    end = {"tool_response": "ok"} if completion == "PostToolUse" else {"error": "exit 1"}
+
+    def hook(offset_ms: int, payload: dict) -> None:
+        link = AgentLink()
+        link.add_connector(ActionsGraphConnector(ActionsGraph()))
+        with occurring_at(started + timedelta(milliseconds=offset_ms)):
+            ClaudeCodeHooksAdapter(link).handle_payload({**session, "tool_name": "Bash", "tool_input": _LS, **payload})
+
+    hook(0, {"hook_event_name": "PreToolUse", "tool_use_id": "t1"})
+    hook(2, {"hook_event_name": "PreToolUse", "tool_use_id": "t2"})
+    hook(1, {"hook_event_name": completion, "tool_use_id": "t1", **end})
+
+    labels = {
+        row["id"]: f"{row['type']}:{row['tool_use_id']}"
+        for row in graph.db.query(
+            "MATCH (a:Action) RETURN a.action_id AS id, a.action_type AS type, a.tool_use_id AS tool_use_id"
+        )
+    }
+    assert [labels[action_id] for action_id in _chain(graph, "late-hook-session")] == [
+        "tool_call:t1",
+        "tool_result:t1",
+        "tool_call:t2",
+    ]
+
+
+def _link_chain(graph: ActionsGraph, order: list[str]) -> None:
+    graph.db.query(
+        """
+        UNWIND range(0, size($order) - 2) AS i
+        MATCH (a:Action {action_id: $order[i]}), (b:Action {action_id: $order[i + 1]})
+        CREATE (a)-[:FOLLOWED_BY]->(b)
+        """,
+        params={"order": order},
+    )
+
+
+def _store_unlinked(graph: ActionsGraph, session_id: str, stamps: dict[str, str]) -> None:
+    """Actions as a release before the chain epoch could leave them: in their session, linked only as told."""
+    graph.db.query(
+        """
+        MATCH (s:Session {session_id: $sid})
+        UNWIND keys($stamps) AS id
+        CREATE (s)-[:HAS_ACTION]->(:Action:ToolCall {action_id: id, action_type: 'tool_call', timestamp: $stamps[id]})
+        """,
+        params={"sid": session_id, "stamps": stamps},
+    )
+
+
+def test_repair_rebuilds_forked_and_unordered_chains(graph: ActionsGraph):
+    graph.create_session(Session(session_id="forked"))
+    _store_unlinked(
+        graph,
+        "forked",
+        {
+            "a": "2026-12-09T10:00:01+00:00",
+            "b": "2026-12-09T10:00:02+00:00",
+            "c": "2026-12-09T12:00:03+02:00",
+            "d": "2026-12-09T10:00:04+00:00",
+        },
+    )
+    _link_chain(graph, ["a", "d", "b"])
+    _link_chain(graph, ["a", "c"])
+
+    assert graph.repair_chains() == 1
+    assert _chain(graph, "forked") == ["a", "b", "c", "d"]
+    stamp = graph.db.query("MATCH (a:Action {action_id: 'c'}) RETURN a.timestamp AS stamp")[0]["stamp"]
+    assert stamp == "2026-12-09T10:00:03+00:00"
+    assert graph.repair_chains() == 0
+
+
+def test_repair_keeps_an_action_recorded_while_it_runs(graph: ActionsGraph, monkeypatch):
+    """A hook can write between repair finding a chain broken and rebuilding it."""
+    from actions_graph import core
+
+    graph.create_session(Session(session_id="live"))
+    _store_unlinked(graph, "live", {"a": "2026-12-09T10:00:01+00:00", "b": "2026-12-09T10:00:03+00:00"})
+    check = core._runs_in_order
+    writer = ActionsGraph()
+
+    def write_then_check(actions):
+        writer.record_action(_tool_call("live", "between", "2026-12-09T10:00:02+00:00"))
+        return check(actions)
+
+    monkeypatch.setattr(core, "_runs_in_order", write_then_check)
+
+    assert graph.repair_chains() == 1
+    assert _chain(graph, "live") == ["a", "between", "b"]
+
+
+def test_an_antigravity_stop_keeps_the_prompt_once_and_first_and_the_reply(graph: ActionsGraph, tmp_path):
+    """Prompt and reply come from one payload and neither has an id: only their timestamps tell them apart."""
+    from datetime import datetime, timedelta, timezone
+
+    steps = [
+        ("USER_INPUT", "<USER_REQUEST>\nFix the build\n</USER_REQUEST>"),
+        ("PLANNER_RESPONSE", "Fixed: a missing import."),
+    ]
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(
+        "\n".join(
+            json.dumps({"step_index": i, "type": kind, "created_at": "2026-12-09T10:00:00Z", "content": content})
+            for i, (kind, content) in enumerate(steps)
+        )
+    )
+    link = AgentLink()
+    link.add_connector(ActionsGraphConnector(graph))
+    adapter = AntigravityCLIHooksAdapter(link)
+    started = datetime(2026, 12, 9, 10, 0, 5, tzinfo=timezone.utc)
+    common = {"conversationId": "agy", "transcriptPath": str(transcript)}
+    with occurring_at(started):
+        adapter.handle_payload(
+            {**common, "hook_event_name": "PreToolUse", "toolCall": {"name": "run_command", "args": {}}, "stepIdx": 1}
+        )
+    for seconds in (1, 2):
+        with occurring_at(started + timedelta(seconds=seconds)):
+            adapter.handle_payload({**common, "hook_event_name": "Stop", "fullyIdle": True})
+
+    texts = {
+        row["id"]: row["text"] for row in graph.db.query("MATCH (a:Action) RETURN a.action_id AS id, a.text AS text")
+    }
+    messages = [texts[action_id] for action_id in _chain(graph, "agy")]
+    assert messages[0] == "Fix the build"
+    assert messages.count("Fix the build") == 1
+    assert "Fixed: a missing import." in messages
+
+
+def test_repair_leaves_an_ordered_chain_and_its_ties_alone(graph: ActionsGraph):
+    graph.create_session(Session(session_id="ordered"))
+    tie = "2026-12-09T10:00:00+00:00"
+    _store_unlinked(graph, "ordered", {"z": tie, "y": tie, "x": "2026-12-09T10:00:05+00:00"})
+    _link_chain(graph, ["z", "y", "x"])
+
+    assert graph.repair_chains() == 0
+    assert _chain(graph, "ordered") == ["z", "y", "x"]
+
+
+def test_setup_turns_away_writers_from_before_the_chain_epoch(graph: ActionsGraph):
+    from actions_graph.core import CHAIN_EPOCH, COMPONENT
+    from memgraph_context_graph import graph_version
+
+    graph.setup()
+
+    rules = graph_version.read_rules(graph.db)
+    assert rules.min_writer[COMPONENT] == CHAIN_EPOCH
+    assert COMPONENT not in rules.min_reader
+    assert rules.may_write(COMPONENT)
+
+
+def test_setup_refuses_to_raise_an_epoch_the_installed_hub_does_not_know(graph: ActionsGraph, monkeypatch):
+    from memgraph_context_graph import graph_version
+
+    monkeypatch.setattr(graph_version, "EPOCHS", {})
+
+    with pytest.raises(RuntimeError, match="doesn't know"):
+        graph.setup()

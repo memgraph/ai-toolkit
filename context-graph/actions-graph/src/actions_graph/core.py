@@ -26,8 +26,10 @@ from __future__ import annotations
 import contextlib
 import json
 from datetime import datetime, timezone
+from itertools import pairwise
 from typing import Any, TypedDict
 
+from memgraph_context_graph import graph_version
 from memgraph_context_graph import session as session_node
 from memgraph_toolbox.api.memgraph import Memgraph, merge_with_retry
 
@@ -45,7 +47,39 @@ from .models import (
     StructuredOutput,
     ToolCall,
     ToolResult,
+    utc_timestamp,
 )
+
+#: The graph_version component whose epochs guard this package's part of the graph.
+COMPONENT = "actions-graph"
+#: The epoch from which writers keep each container's FOLLOWED_BY chain in timestamp order (see record_action).
+CHAIN_EPOCH = 2
+
+
+def _by_container(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    containers: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        containers.setdefault(row["container_id"], []).append(row)
+    return containers
+
+
+def _runs_in_order(actions: list[dict[str, Any]]) -> bool:
+    """Whether one container's FOLLOWED_BY chain is a single line through all its actions in timestamp order.
+
+    *actions* are rows of ``action_id``, ``stamp`` (a UTC timestamp), ``nexts``
+    (the ids it is FOLLOWED_BY) and ``prevs`` (how many it follows).
+    """
+    nexts = {action["action_id"]: action["nexts"] for action in actions}
+    heads = [action["action_id"] for action in actions if action["prevs"] == 0]
+    if len(heads) != 1 or any(len(after) > 1 for after in nexts.values()):
+        return False
+    chain = [heads[0]]
+    while nexts[chain[-1]] and len(chain) <= len(actions):
+        chain.append(nexts[chain[-1]][0])
+    if len(chain) != len(actions) or set(chain) != set(nexts):
+        return False
+    stamps = {action["action_id"]: action["stamp"] or "" for action in actions}
+    return all(stamps[earlier] <= stamps[later] for earlier, later in pairwise(chain))
 
 
 class _BaseActionKwargs(TypedDict):
@@ -121,8 +155,6 @@ class ActionsGraph:
             **kwargs: Forwarded to Memgraph() when memgraph is None.
         """
         self._db = memgraph or Memgraph(**kwargs)
-        # FOLLOWED_BY is one chain per container: ("session", session_id) or ("agent", agent_id).
-        self._last_action_id: dict[tuple[str, str], str] = {}
         # Claude Code names the subagent-launching tool "Agent"; other surfaces call it "Task".
         self.agent_spawning_tool_names: set[str] = {"Agent", "Task"}
 
@@ -136,7 +168,16 @@ class ActionsGraph:
         return self._db
 
     def setup(self) -> None:
-        """Create constraints and indexes required for action storage."""
+        """Create the constraints and indexes, and bring a graph an older release wrote up to this one's shape.
+
+        Raises the graph's writer epoch, so releases that would fork a
+        FOLLOWED_BY chain stop writing, then repairs the chains they left
+        (:meth:`repair_chains`). Safe to run again.
+
+        Raises:
+            RuntimeError: if the installed memgraph-context-graph doesn't know
+                :data:`CHAIN_EPOCH`, so would turn this release away too.
+        """
         session_node.setup(self._db)
         self._db.query("CREATE INDEX ON :Session(started_at);")
         self._db.query("CREATE INDEX ON :Session(status);")
@@ -150,6 +191,106 @@ class ActionsGraph:
         self._db.query("CREATE INDEX ON :Action(tool_name);")
         self._db.query("CREATE INDEX ON :Action(tool_use_id);")
         self._db.query("CREATE INDEX ON :Action(is_error);")
+        self._raise_writer_epoch()
+        self.repair_chains()
+
+    def _raise_writer_epoch(self) -> None:
+        """Turn away writers from before :data:`CHAIN_EPOCH`, whose FOLLOWED_BY writes would fork the chain.
+
+        They append by arrival without taking the container's lock (see
+        :meth:`record_action`), so beside this release's writers they fork the
+        chain, and a fork moves with every action spliced in after it. Readers
+        aren't turned away: an older one reads an ordered chain as well as an
+        unordered one. A writer whose rules were cached before this ran stops
+        once its cache expires (``graph_version.CHECK_INTERVAL``); the update it
+        then needs runs :meth:`setup`, which repairs what it wrote meanwhile.
+
+        Raises:
+            RuntimeError: if the installed memgraph-context-graph doesn't know
+                :data:`CHAIN_EPOCH`, so would turn this release away too.
+        """
+        if graph_version.known_epoch(COMPONENT) < CHAIN_EPOCH:
+            raise RuntimeError(
+                "actions-graph orders its FOLLOWED_BY chains from epoch "
+                f"{CHAIN_EPOCH}, which the installed memgraph-context-graph doesn't know; "
+                f"run {graph_version.UPDATE_COMMAND}"
+            )
+        # Only ever raised: a graph a later release moved further keeps its rule.
+        self._db.query(
+            """
+            MERGE (schema:ContextGraphSchema {component: $component})
+            SET schema.epoch = CASE WHEN coalesce(schema.epoch, 1) < $epoch THEN $epoch ELSE schema.epoch END,
+                schema.min_writer_epoch = CASE WHEN coalesce(schema.min_writer_epoch, 0) < $epoch
+                    THEN $epoch ELSE schema.min_writer_epoch END
+            """,
+            params={"component": COMPONENT, "epoch": CHAIN_EPOCH},
+        )
+
+    def repair_chains(self) -> int:
+        """Rebuild every FOLLOWED_BY chain that isn't one line through its container's actions in timestamp order.
+
+        Writers before :data:`CHAIN_EPOCH` linked each action after the last
+        one written, so parallel hooks forked chains and late ones put actions
+        out of order. A rebuilt chain orders its actions by timestamp, then by
+        id; a chain already one line in timestamp order is left alone,
+        so actions that tie keep the arrival order they were spliced in. Every
+        stored timestamp is also put in UTC (:func:`utc_timestamp`), which the
+        chain's string comparisons need. Safe to run again.
+
+        Returns:
+            How many chains were rebuilt.
+        """
+        offsets = self._db.query(
+            """
+            MATCH (a:Action) WHERE a.timestamp IS NOT NULL AND NOT a.timestamp ENDS WITH "+00:00"
+            RETURN a.action_id AS action_id, a.timestamp AS stamp
+            """
+        )
+        stamps = [
+            {"action_id": row["action_id"], "stamp": utc_timestamp(row["stamp"])}
+            for row in offsets
+            if utc_timestamp(row["stamp"]) != row["stamp"]
+        ]
+        if stamps:
+            self._db.query(
+                "UNWIND $stamps AS row MATCH (a:Action {action_id: row.action_id}) SET a.timestamp = row.stamp",
+                params={"stamps": stamps},
+            )
+        rebuilt = 0
+        for label, key in (("Session", "session_id"), ("Agent", "agent_id")):
+            rows = self._db.query(
+                f"""
+                MATCH (c:{label})-[:HAS_ACTION]->(a:Action)
+                OPTIONAL MATCH (a)-[:FOLLOWED_BY]->(next:Action)
+                OPTIONAL MATCH (prev:Action)-[:FOLLOWED_BY]->(a)
+                RETURN c.{key} AS container_id, a.action_id AS action_id, a.timestamp AS stamp,
+                       collect(DISTINCT next.action_id) AS nexts, count(DISTINCT prev) AS prevs
+                """
+            )
+            for container_id, actions in _by_container(rows).items():
+                if _runs_in_order(actions):
+                    continue
+                # The order is read under the container's lock, as in record_action, not taken from the rows
+                # above: an action spliced in since they were read would lose its links and not be relinked.
+                self._db.query(
+                    f"""
+                    MATCH (c:{label} {{{key}: $container_id}})
+                    SET c.{key} = c.{key}
+                    WITH c
+                    OPTIONAL MATCH (c)-[:HAS_ACTION]->(:Action)-[old:FOLLOWED_BY]->(:Action)
+                    DELETE old
+                    WITH DISTINCT c
+                    MATCH (c)-[:HAS_ACTION]->(a:Action)
+                    WITH a ORDER BY coalesce(a.timestamp, ""), a.action_id
+                    WITH collect(a) AS actions
+                    UNWIND range(0, size(actions) - 2) AS i
+                    WITH actions[i] AS prev, actions[i + 1] AS next
+                    CREATE (prev)-[:FOLLOWED_BY]->(next)
+                    """,
+                    params={"container_id": container_id},
+                )
+                rebuilt += 1
+        return rebuilt
 
     def drop(self) -> None:
         """Remove the uniqueness constraints this class creates; the Session Node's is shared, so it stays."""
@@ -161,7 +302,6 @@ class ActionsGraph:
     def clear(self) -> None:
         """Remove all session and action data from the graph."""
         self._db.query("MATCH (n) WHERE n:Session OR n:Agent OR n:Action DETACH DELETE n;")
-        self._last_action_id.clear()
 
     # An Agent belongs to one session unless an SDK adapter names it by a name every run
     # shares (``agent.name``), and its Actions carry no session id; so only an Agent no
@@ -221,7 +361,6 @@ class ActionsGraph:
             "MATCH (:Session {session_id: $session_id})-[:HAS_AGENT]->(agent:Agent) RETURN count(agent) AS n",
             params={"session_id": session_id},
         )
-        self._last_action_id.pop(("session", session_id), None)
         agents, nested = (owned[0]["agents"], owned[0]["actions"] or 0) if owned else (0, 0)
         return {
             "actions": actions[0]["n"] + nested,
@@ -399,8 +538,6 @@ class ActionsGraph:
             """,
             params=params,
         )
-
-        self._last_action_id.pop(("session", session_id), None)
 
         return self.get_session(session_id)
 
@@ -603,8 +740,6 @@ class ActionsGraph:
             },
         )
 
-        self._last_action_id.pop(("agent", agent_id), None)
-
         return self.get_agent(agent_id)
 
     def get_agent(self, agent_id: str) -> Agent | None:
@@ -726,10 +861,18 @@ class ActionsGraph:
     def record_action(self, action: Action, *, container_agent_id: str | None = None) -> Action:
         """Record an action in the graph.
 
-        Creates the action node, links it to its container, and creates a
-        temporal FOLLOWED_BY relationship with the previous action in that
-        same container. An action whose action_id is already stored (the same
-        event delivered twice) is not recorded again.
+        Creates the action node, links it to its container, and puts it into
+        that container's FOLLOWED_BY chain by timestamp, not by when it
+        arrives, all in one transaction. Hooks don't write in the order things
+        happened: parallel tool calls run theirs at once, and a hook run in the
+        background can land after the next one. So the action goes after the
+        latest action stamped no later than it (after any it ties with, keeping
+        arrival order for a tie), and before whatever followed that one; first
+        in the chain if nothing is earlier. Its timestamp is stored in UTC.
+
+        An action whose action_id is already stored (the same event delivered
+        twice) is not recorded again, and nothing is recorded when the
+        container doesn't exist.
 
         Args:
             action: Action to record
@@ -745,11 +888,6 @@ class ActionsGraph:
         container_agent_id = (
             container_agent_id if container_agent_id and self._agent_exists(container_agent_id) else None
         )
-        container_key = ("agent", container_agent_id) if container_agent_id else ("session", action.session_id)
-        last_action_id = self._last_action_id.get(container_key) or self._find_last_action_id(
-            action.session_id, container_agent_id=container_agent_id
-        )
-
         type_labels = self._get_type_labels(action)
         labels_str = ":Action" + "".join(f":{lbl}" for lbl in type_labels)
 
@@ -765,40 +903,19 @@ class ActionsGraph:
         _mcp_server: str | None = getattr(action, "mcp_server", None)
         text = _message_text(action)
 
-        # A forgotten session's late events (a hook still running when it was forgotten)
-        # must leave no Action behind, holding text nothing would ever delete. An action_id
-        # names the event it came from, so one already stored means the event was delivered
-        # twice; a concurrent second delivery fails the uniqueness constraint and, retried,
-        # finds the first.
+        if container_agent_id:
+            label, key, container_id = "Agent", "agent_id", container_agent_id
+        else:
+            label, key, container_id = "Session", "session_id", action.session_id
         created = merge_with_retry(
             self._db,
-            f"""
-            OPTIONAL MATCH (forgotten:ForgottenSession {{session_id: $session_id}})
-            OPTIONAL MATCH (existing:Action {{action_id: $action_id}})
-            WITH forgotten, existing WHERE forgotten IS NULL AND existing IS NULL
-            CREATE (a{labels_str} {{
-                action_id: $action_id,
-                action_type: $action_type,
-                timestamp: $timestamp,
-                status: $status,
-                duration_ms: $duration_ms,
-                parent_action_id: $parent_action_id,
-                metadata: $metadata,
-                tool_name: $tool_name,
-                tool_use_id: $tool_use_id,
-                is_error: $is_error,
-                is_mcp: $is_mcp,
-                mcp_server: $mcp_server,
-                text: $text,
-                properties: $properties
-            }})
-            RETURN a.action_id AS action_id
-            """,
+            self._RECORD_ACTION.format(label=label, key=key, labels=labels_str),
             params={
+                "container_id": container_id,
                 "session_id": action.session_id,
                 "action_id": action.action_id,
                 "action_type": action.action_type.value,
-                "timestamp": action.timestamp,
+                "timestamp": utc_timestamp(action.timestamp),
                 "status": action.status.value,
                 "duration_ms": action.duration_ms,
                 "parent_action_id": action.parent_action_id,
@@ -815,37 +932,6 @@ class ActionsGraph:
         if not created:
             return action
 
-        if container_agent_id:
-            self._db.query(
-                """
-                MATCH (ag:Agent {agent_id: $agent_id})
-                MATCH (a:Action {action_id: $action_id})
-                MERGE (ag)-[:HAS_ACTION]->(a)
-                """,
-                params={"agent_id": container_agent_id, "action_id": action.action_id},
-            )
-        else:
-            self._db.query(
-                """
-                MATCH (s:Session {session_id: $session_id})
-                MATCH (a:Action {action_id: $action_id})
-                MERGE (s)-[:HAS_ACTION]->(a)
-                """,
-                params={"session_id": action.session_id, "action_id": action.action_id},
-            )
-
-        if last_action_id:
-            self._db.query(
-                """
-                MATCH (prev:Action {action_id: $prev_id})
-                MATCH (curr:Action {action_id: $curr_id})
-                MERGE (prev)-[:FOLLOWED_BY]->(curr)
-                """,
-                params={"prev_id": last_action_id, "curr_id": action.action_id},
-            )
-
-        self._last_action_id[container_key] = action.action_id
-
         if action.parent_action_id:
             self._db.query(
                 """
@@ -858,30 +944,69 @@ class ActionsGraph:
 
         return action
 
-    def _find_last_action_id(self, session_id: str, *, container_agent_id: str | None = None) -> str | None:
-        if container_agent_id:
-            rows = self._db.query(
-                """
-                MATCH (ag:Agent {agent_id: $agent_id})-[:HAS_ACTION]->(a:Action)
-                RETURN a.action_id AS action_id
-                ORDER BY a.timestamp DESC
-                LIMIT 1
-                """,
-                params={"agent_id": container_agent_id},
-            )
-        else:
-            rows = self._db.query(
-                """
-                MATCH (s:Session {session_id: $session_id})-[:HAS_ACTION]->(a:Action)
-                RETURN a.action_id AS action_id
-                ORDER BY a.timestamp DESC
-                LIMIT 1
-                """,
-                params={"session_id": session_id},
-            )
-        if not rows:
-            return None
-        return rows[0]["action_id"]
+    # Creating the action, linking it under its container and splicing it into the
+    # chain are one transaction. Nothing ever sees an action outside its container
+    # (forgetting a session, which deletes by HAS_ACTION, would miss it, and a
+    # redelivery would find it stored and stop), nor in its container but not yet in
+    # the chain (another writer would take it for the tail).
+    #
+    # Writers into one container also run one at a time, or each splices against a
+    # snapshot missing the other's action and the chain forks. Memgraph lets two
+    # transactions add edges to one node, but aborts the second of two that set its
+    # property, even to the value it has: so the container's key is set to itself
+    # first, and the driver's managed transaction retries the aborted writer after
+    # the first commits, when it sees the other's action.
+    #
+    # A forgotten session's late events (a hook still running when it was forgotten)
+    # leave no Action behind, holding text nothing would ever delete. An action_id
+    # names the event it came from, so one already stored means the event was
+    # delivered twice. Timestamps are UTC (`utc_timestamp`), so comparing them as
+    # strings compares instants. The container label, key and action labels are
+    # fixed strings; every value is a parameter.
+    _RECORD_ACTION = """
+        MATCH (c:{label} {{{key}: $container_id}})
+        SET c.{key} = c.{key}
+        WITH c
+        OPTIONAL MATCH (forgotten:ForgottenSession {{session_id: $session_id}})
+        OPTIONAL MATCH (existing:Action {{action_id: $action_id}})
+        WITH c, forgotten, existing WHERE forgotten IS NULL AND existing IS NULL
+        CREATE (curr{labels} {{
+            action_id: $action_id,
+            action_type: $action_type,
+            timestamp: $timestamp,
+            status: $status,
+            duration_ms: $duration_ms,
+            parent_action_id: $parent_action_id,
+            metadata: $metadata,
+            tool_name: $tool_name,
+            tool_use_id: $tool_use_id,
+            is_error: $is_error,
+            is_mcp: $is_mcp,
+            mcp_server: $mcp_server,
+            text: $text,
+            properties: $properties
+        }})
+        CREATE (c)-[:HAS_ACTION]->(curr)
+        WITH c, curr
+        OPTIONAL MATCH (c)-[:HAS_ACTION]->(p:Action)
+        WHERE p <> curr AND p.timestamp <= curr.timestamp
+        OPTIONAL MATCH (p)-[:FOLLOWED_BY]->(after_p:Action)
+        WITH c, curr, p, after_p
+        ORDER BY CASE WHEN after_p IS NULL OR after_p.timestamp > curr.timestamp THEN 0 ELSE 1 END,
+                 p.timestamp DESC
+        WITH c, curr, collect(p)[0] AS pred
+        OPTIONAL MATCH (c)-[:HAS_ACTION]->(head:Action)
+        WHERE pred IS NULL AND head <> curr AND NOT (:Action)-[:FOLLOWED_BY]->(head)
+        WITH curr, pred, head
+        ORDER BY head.timestamp
+        WITH curr, pred, collect(head)[0] AS head
+        OPTIONAL MATCH (pred)-[old:FOLLOWED_BY]->(succ:Action)
+        WITH curr, pred, old, coalesce(succ, head) AS next
+        DELETE old
+        FOREACH (_ IN CASE WHEN pred IS NULL THEN [] ELSE [1] END | MERGE (pred)-[:FOLLOWED_BY]->(curr))
+        FOREACH (_ IN CASE WHEN next IS NULL THEN [] ELSE [1] END | MERGE (curr)-[:FOLLOWED_BY]->(next))
+        RETURN DISTINCT curr.action_id AS action_id
+    """
 
     def record_tool_call(
         self,

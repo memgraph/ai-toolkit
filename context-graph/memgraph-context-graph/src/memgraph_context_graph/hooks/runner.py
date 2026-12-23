@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NoReturn, TypedDict
 
 from memgraph_context_graph import capture_log, graph_version, refused_events
@@ -19,7 +20,7 @@ from memgraph_context_graph.connectors import (
     connector_spec,
     supported_connectors,
 )
-from memgraph_context_graph.events import ToolStartEvent
+from memgraph_context_graph.events import ToolStartEvent, occurring_at
 from memgraph_context_graph.link import AgentLink, ConnectorFailuresError
 from memgraph_context_graph.protocols import GraphConnector
 from memgraph_context_graph.tools import SESSION_CONTEXT_CHARS
@@ -38,6 +39,12 @@ if TYPE_CHECKING:
 #: (30 s in our plugins): the driver's own 30 s default let a blackholed host outlast the hook,
 #: so the runtime killed it before the failure could be logged (#378).
 HOOK_CONNECT_TIMEOUT = 5.0
+
+#: Seconds before a hook retries a write Memgraph aborted as conflicting with another hook's. Parallel tool
+#: calls run their hooks at once, and their writes into one session take turns (actions-graph's FOLLOWED_BY
+#: chain); the driver's own 1 s first delay added a second to a synchronous hook for each turn it waited.
+#: ``initial_retry_delay`` is a setting of the driver's workspace config, not of its documented API.
+HOOK_RETRY_DELAY = 0.05
 
 #: Seconds a hook runs before it logs where it was stuck, answers the runtime, and exits, for the 30 s hook
 #: timeout our plugins declare. A query waiting on Memgraph's storage access never raises, so without a deadline
@@ -143,14 +150,18 @@ def connector_name(connector: GraphConnector) -> str:
 def _hook_memgraph(memgraph_env: dict[str, str]) -> Memgraph:
     from memgraph_toolbox.api.memgraph import Memgraph
 
-    return Memgraph(**memgraph_kwargs(memgraph_env), driver_config={"connection_timeout": HOOK_CONNECT_TIMEOUT})
+    return Memgraph(
+        **memgraph_kwargs(memgraph_env),
+        driver_config={"connection_timeout": HOOK_CONNECT_TIMEOUT, "initial_retry_delay": HOOK_RETRY_DELAY},
+    )
 
 
 def setup_connector_schemas(connector_names: Iterable[str], *, memgraph_env: dict[str, str] | None = None) -> None:
-    """Create the Memgraph schema (indexes, constraints) for each named connector.
+    """Run each named connector's ``setup()``: its indexes and constraints, and any migration of what it stored.
 
     Raises:
         ValueError: if a connector name is not supported.
+        RuntimeError: if a connector needs a newer memgraph-context-graph than this one to migrate its graph.
     """
     kwargs = memgraph_kwargs(memgraph_env)
     for name in supported_connectors(connector_names):
@@ -316,6 +327,8 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
     was stuck in, prints the runtime's plain response, and exits 0 itself,
     before the runtime's own timeout would kill it unlogged.
     """
+    # Before the config, the payload or the connection: the closest this process gets to when the event happened.
+    started_at = datetime.now(timezone.utc)
     from memgraph_context_graph.adapters._identity import select_agent
 
     # Before anything reads the config: the profile [agents] maps this runtime to decides where it captures.
@@ -361,7 +374,8 @@ def run_hook(plugin: RuntimeCLIPlugin, argv: Sequence[str] | None = None) -> int
         link.add_connector(tool_starts)
         report.stage = "translate"
         adapter = plugin.adapter_class(link, session_id=args.session_id)
-        adapter.handle_payload(payload)
+        with occurring_at(started_at):
+            adapter.handle_payload(payload)
         report.stage = "respond"
         deadline.respond(
             _response(plugin, payload, connector_names, before_tool=_context_before_tool(link, tool_starts.events))

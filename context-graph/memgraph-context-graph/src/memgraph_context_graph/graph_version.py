@@ -55,7 +55,12 @@ BASELINE_EPOCH = 1
 #: version 2, which a release before it reads with every hierarchy, property
 #: and profile silently dropped. Raised in a graph on demand, by the first
 #: version-2 ontology sessions-graph stores there (sessions_graph.ontology.adopt).
-EPOCHS: dict[str, int] = {"sessions-graph": 2}
+#:
+#: actions-graph 2: writers keep each container's FOLLOWED_BY chain in
+#: timestamp order, one container at a time; a release before it appends by
+#: arrival and forks the chain. Raises only the writers' rule, by ``setup``
+#: (actions_graph.ActionsGraph.setup), which ``update`` runs.
+EPOCHS: dict[str, int] = {"sessions-graph": 2, "actions-graph": 2}
 #: How long a check holds before the graph is asked again.
 CHECK_INTERVAL = timedelta(minutes=10)
 

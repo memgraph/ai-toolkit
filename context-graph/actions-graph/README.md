@@ -63,7 +63,7 @@ print(f"Actions: {summary['action_count']}, Tools: {summary['tool_call_count']}"
 (:Session)-[:HAS_AGENT]->(:Agent)     # every agent, even when its spawner is unknown
 (:Agent)-[:HAS_ACTION]->(:Action)     # actions inside a subagent
 (:Action)-[:SPAWNED]->(:Agent)        # spawning tool call, when unambiguous
-(:Action)-[:FOLLOWED_BY]->(:Action)   # temporal sequence, one chain per Session/Agent
+(:Action)-[:FOLLOWED_BY]->(:Action)   # temporal sequence by timestamp, one chain per Session/Agent
 (:Action)-[:PARENT_OF]->(:Action)     # ToolCall -> its ToolResult
 ```
 

@@ -12,7 +12,7 @@ Main class for interacting with the graph.
 graph = ActionsGraph()
 
 # Setup
-graph.setup()  # Create indexes
+graph.setup()  # Create indexes, raise the writer epoch, repair older chains
 graph.drop()  # Remove indexes
 graph.clear()  # Clear all data
 

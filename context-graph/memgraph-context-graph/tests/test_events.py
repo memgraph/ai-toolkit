@@ -147,3 +147,21 @@ class TestEventTypes:
     def test_metadata_default(self):
         e = SessionStartEvent(session_id="s1")
         assert e.metadata == {}
+
+
+def test_occurring_at_dates_events_from_a_moment_and_keeps_them_apart():
+    from datetime import datetime, timezone
+
+    from memgraph_context_graph.events import occurring_at
+
+    moment = datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)
+    with occurring_at(moment):
+        first = MessageEvent(session_id="s1")
+        dated = MessageEvent(session_id="s1", timestamp="2026-12-09T09:00:00+00:00")
+        second = MessageEvent(session_id="s1")
+    after = MessageEvent(session_id="s1")
+
+    assert first.timestamp == moment.isoformat()
+    assert second.timestamp == "2026-12-09T10:00:00.000001+00:00"
+    assert dated.timestamp == "2026-12-09T09:00:00+00:00"
+    assert after.timestamp > second.timestamp
