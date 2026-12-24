@@ -76,10 +76,49 @@ def test_hooks_with_the_tool_pass_the_event_to_it(plugin_dir, tmp_path):
         assert result.stdout.endswith('{"event": 1}'), event
 
 
-def test_codex_hooks_keep_the_plain_command_on_windows():
-    """Codex may not run a POSIX shell on Windows, so it gets the command without the check."""
+def _codex_windows_commands():
     hooks = json.loads((_PLUGINS / "memgraph-context-graph-codex" / "hooks" / "hooks.json").read_text())["hooks"]
-    for event, entries in hooks.items():
-        for handler in (h for e in entries for h in e["hooks"]):
-            assert handler["commandWindows"].startswith("memgraph-context-graph hook run codex"), event
-            assert handler["commandWindows"] in handler["command"], event
+    return [
+        (event, handler["command"], handler["commandWindows"])
+        for event, entries in hooks.items()
+        for e in entries
+        for handler in e["hooks"]
+    ]
+
+
+def test_codex_hooks_check_for_the_tool_on_windows():
+    """Codex may not run a POSIX shell on Windows, so it gets the same check and hook run through cmd.exe."""
+    for event, command, windows in _codex_windows_commands():
+        assert windows.startswith('cmd /d /c "where /q memgraph-context-graph || '), event
+        run = re.search(r"memgraph-context-graph hook run codex( --deadline [\d.]+)?", command)
+        assert windows.endswith(f' & {run.group()}"'), event
+
+
+@pytest.mark.skipif(os.name != "nt", reason="runs the commandWindows hooks")
+@pytest.mark.parametrize("shell", [["cmd.exe", "/C"], ["powershell.exe", "-NoProfile", "-Command"]], ids=["cmd", "ps"])
+@pytest.mark.parametrize("installed", [False, True], ids=["without-tool", "with-tool"])
+def test_codex_windows_hooks_run_in_either_shell(shell, installed, tmp_path):
+    system = Path(os.environ["SYSTEMROOT"], "System32")
+    path = [str(system), str(system / "WindowsPowerShell" / "v1.0")]
+    if installed:
+        (tmp_path / "memgraph-context-graph.cmd").write_text('@echo off\necho args: %*\nfindstr "^"\n')
+        path.insert(0, str(tmp_path))
+    for event, _, windows in _codex_windows_commands():
+        # A string, not a list: cmd.exe doesn't read the quoting that a list gets on Windows.
+        args = " ".join([*shell, windows]) if shell[0] == "cmd.exe" else [*shell, windows]
+        result = subprocess.run(
+            args,
+            input='{"event": 1}',
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": os.pathsep.join(path)},
+        )
+        assert (result.returncode, result.stderr) == (0, ""), event
+        if installed:
+            assert result.stdout.startswith("args: hook run codex"), event
+            assert '{"event": 1}' in result.stdout, event
+        elif event == "SessionStart":
+            assert "AI Memory (the context-graph plugin)" in result.stdout
+            assert result.stdout.strip().endswith("setup skill that comes with the plugin.")
+        else:
+            assert result.stdout == "", event
