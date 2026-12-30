@@ -173,6 +173,26 @@ def test_config_sets_the_policy_and_keeps_it_across_rewrites(config_file):
     assert reread.connectors == ("actions-graph",)
 
 
+def test_redacts_the_memgraph_password_of_every_profile_not_just_the_active_one(config_file):
+    config = config_file(
+        "[memgraph]\n"
+        'password = "top-level-pw-1234"\n'
+        "[profiles.staging.memgraph]\n"
+        'password = "staging-pw-5678"\n'
+        "[profiles.prod.memgraph]\n"
+        'password = "prod-pw-9012"\n',
+    )
+
+    policy, problems = policy_from_config(config)
+    event = _kept(
+        policy,
+        MessageEvent(session_id="s", role="user", content="top-level-pw-1234 staging-pw-5678 prod-pw-9012"),
+    )
+
+    assert problems == []
+    assert event.content == "[REDACTED:config_secret] [REDACTED:config_secret] [REDACTED:config_secret]"
+
+
 def test_redaction_can_be_switched_off_but_private_blocks_still_go(config_file):
     policy, _ = policy_from_config(config_file('[capture]\nredact = "false"\nmax_chars = "0"\n'))
 
