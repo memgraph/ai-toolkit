@@ -185,10 +185,15 @@ def _max_chars(raw: str | None, problems: list[str]) -> int | None:
 
 
 def _config_secrets(config: HookConfig) -> tuple[str, ...]:
+    # A config file can define several profiles, each with its own Memgraph password.
+    # Only the active profile's is resolved into ``memgraph_password``, so the others
+    # are collected here too; otherwise a captured ``cat config.toml`` would record them
+    # in the clear. ``dict.fromkeys`` drops the duplicate the active profile would add.
     values: Iterable[str | None] = (
         config.memgraph_password,
         config.openai_api_key,
         config.anthropic_api_key,
         config.github_token,
+        *(profile.get("memgraph.password") for profile in config.profiles.values()),
     )
-    return tuple(value for value in values if value and len(value) >= _MIN_SECRET_LENGTH)
+    return tuple(dict.fromkeys(value for value in values if value and len(value) >= _MIN_SECRET_LENGTH))
